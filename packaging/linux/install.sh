@@ -24,7 +24,7 @@ else
   curl -fsSL -o "$ICON_DIR/day8-launcher.png" "$BASE/day8-256.png"
 fi
 chmod +x "$TARGET"
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+SRC_DIR="$( [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]:-}" ]] && cd "$(dirname "${BASH_SOURCE[0]}")" && pwd || true)"
 [[ -n "$SRC_DIR" && -f "$SRC_DIR/day8-256.png" ]] && cp "$SRC_DIR/day8-256.png" "$ICON_DIR/day8-launcher.png"
 if [[ -n "$SRC_DIR" && -f "$SRC_DIR/day8-launcher.desktop" ]]; then DESK="$SRC_DIR/day8-launcher.desktop"; else DESK=/tmp/day8-launcher.desktop; curl -fsSL -o "$DESK" "$BASE/day8-launcher.desktop"; fi
 sed "s#@BIN@#$TARGET#" "$DESK" > "$APP_DIR/day8-launcher.desktop"
