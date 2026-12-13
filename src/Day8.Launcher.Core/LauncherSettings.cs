@@ -15,6 +15,8 @@ namespace Day8.Launcher
         public string MasterUrl { get; set; } = ServerList.DefaultUrl;
         public string LastServerId { get; set; }
         public List<string> RecentDirect { get; set; } = new List<string>();
+        /// <summary>Start through the Day8 profile: only Harmony + Day8Core (+ server content), the player's own mods stay off.</summary>
+        public bool Day8ModsOnly { get; set; } = true;
 
         public static string FilePath()
         {

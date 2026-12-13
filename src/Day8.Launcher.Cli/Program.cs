@@ -16,11 +16,11 @@ internal static class Program
                 case "info": return Info();
                 case "selftest-start": return SelfTestStart(args.Skip(1).FirstOrDefault());
                 case "list": return await List(args.Contains("--no-ping"));
-                case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"), args.Contains("--force"));
+                case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"), args.Contains("--force"), args.Contains("--all-mods"));
                 default:
                     Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
-                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force]");
+                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods]");
                     return cmd == "help" ? 0 : 2;
             }
         }
@@ -49,7 +49,7 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> Join(string target, bool dryRun, bool force)
+    private static async Task<int> Join(string target, bool dryRun, bool force, bool allMods)
     {
         if (string.IsNullOrEmpty(target)) throw new Exception("which server? use an id from 'list' or ip:port");
         string ip; int port;
@@ -65,6 +65,12 @@ internal static class Program
         }
         var g = SteamLocator.Find();
         foreach (var p in g.Problems) Console.WriteLine("problem: " + p);
+        if (!allMods && Day8Profile.Supported && g.GameExe != null)
+        {
+            var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine);
+            g = Day8Profile.Prepare(g, coreDir, null, out var active);
+            Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");
+        }
         var (file, cmdArgs, _) = GameStarter.Command(g, ip, port);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
         if (dryRun) return 0;
