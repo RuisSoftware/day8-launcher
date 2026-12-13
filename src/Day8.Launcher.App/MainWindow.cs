@@ -38,7 +38,8 @@ namespace Day8.Launcher.App
         private readonly TextBox _search = new TextBox { Watermark = "Search servers, tags, language…", Width = 280 };
         private readonly ListBox _list = new ListBox { Background = Brushes.Transparent };
         private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
-        private readonly StackPanel _details = new StackPanel { Spacing = 10 };
+        private readonly StackPanel _details = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0) };
+        private readonly ContentControl _playSlot = new ContentControl();
         private readonly TextBox _direct = new TextBox { Watermark = "IP:port, e.g. 167.235.2.87:26900", Width = 260 };
         private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Muted };
         private readonly ProgressBar _progress = new ProgressBar { IsIndeterminate = true, Width = 140, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
@@ -122,9 +123,13 @@ namespace Day8.Launcher.App
             DockPanel.SetDock(_listInfo, Dock.Bottom); left.Children.Add(_listInfo);
             left.Children.Add(new Border { Child = _list, Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1) });
 
+            var rightDock = new DockPanel();
+            DockPanel.SetDock(_playSlot, Dock.Bottom);
+            rightDock.Children.Add(_playSlot);
+            rightDock.Children.Add(new ScrollViewer { Content = _details });
             var right = new Border
             {
-                Child = new ScrollViewer { Content = _details },
+                Child = rightDock,
                 Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1),
                 Padding = new Thickness(18), Margin = new Thickness(10, 16, 20, 12),
             };
@@ -179,6 +184,7 @@ namespace Day8.Launcher.App
         private void ShowDetails()
         {
             _details.Children.Clear();
+            _playSlot.Content = null;
             _playButtons.RemoveAll(b => b.Tag as string == "play");
             var s = _selected;
             if (s == null)
@@ -209,6 +215,13 @@ namespace Day8.Launcher.App
             _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
             _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a211d")) : new TextBlock { Text = "none listed", Foreground = Muted });
 
+            var own = Day8Profile.PlayerMods(_game).Where(m => !Day8Profile.AlwaysFromGame.Contains(m)).ToList();
+            var modsText = !_settings.Day8ModsOnly || !Day8Profile.Supported
+                ? $"All mods in your game folder load ({own.Count + 1}).{(Day8Profile.Supported ? "" : " The Day8-only profile comes to Windows later.")}"
+                : $"Day8 mods only: 0_TFP_Harmony, Day8Core{(own.Count > 0 ? $". Your {own.Count} own mod(s) stay off for this server and are not changed." : ".")}";
+            _details.Children.Add(new TextBlock { Text = "MODS", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
+            _details.Children.Add(new TextBlock { Text = modsText, TextWrapping = TextWrapping.Wrap, Foreground = Fg, FontSize = 12 });
+
             // Content sync lives here (T2.4): download progress for the server's resources.
             var content = new Border
             {
@@ -235,7 +248,7 @@ namespace Day8.Launcher.App
             };
             play.Click += async (_, __) => await Launch(s.Address, false);
             _playButtons.Add(play);
-            _details.Children.Add(play);
+            _playSlot.Content = play;
         }
 
         private static Control Chips(IEnumerable<string> items, IBrush bg)
@@ -285,6 +298,10 @@ namespace Day8.Launcher.App
             Row("7 Days to Die folder", gameDir, $"Found: {g.GameDir ?? "nothing"}{(g.BuildId != null ? $"  ·  build {g.BuildId}" : "")}");
             if (!GameInstall.IsWindows) Row("Proton (Linux)", proton, $"In use: {g.ProtonPath ?? "not found"}");
             Row("Server list address", master, null);
+            var day8Only = new CheckBox { Content = "Day8 mods only (recommended): start with 0_TFP_Harmony + Day8Core; your own mods stay off and untouched", IsChecked = _settings.Day8ModsOnly, IsEnabled = Day8Profile.Supported };
+            form.Children.Add(day8Only);
+            var own = Day8Profile.PlayerMods(g);
+            form.Children.Add(new TextBlock { Text = own.Count == 0 ? "No mods in your game folder." : "Mods in your game folder: " + string.Join(", ", own), Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
 
             var save = new Button { Content = "Save", Background = Accent, Foreground = Brushes.White };
             save.Click += async (_, __) =>
@@ -293,6 +310,7 @@ namespace Day8.Launcher.App
                 _settings.GameDirOverride = string.IsNullOrWhiteSpace(gameDir.Text) ? null : gameDir.Text.Trim();
                 _settings.MasterUrl = string.IsNullOrWhiteSpace(master.Text) ? ServerList.DefaultUrl : master.Text.Trim();
                 _settings.ProtonOverride = proton.SelectedIndex > 0 ? protons[proton.SelectedIndex - 1].path : null;
+                _settings.Day8ModsOnly = day8Only.IsChecked == true;
                 _settings.Save();
                 ShowBrowser();
                 await Refresh();
@@ -394,7 +412,13 @@ namespace Day8.Launcher.App
             SetStatus(ip == null ? "Starting 7 Days to Die…" : $"Starting 7 Days to Die and connecting to {address}…", busyIndicator: true);
             try
             {
-                var r = await Task.Run(() => GameStarter.StartDetached(_game, ip, port));
+                var start = _game;
+                if (_settings.Day8ModsOnly && Day8Profile.Supported)
+                {
+                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)));
+                    start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, null, out _));
+                }
+                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
                 if (r.GameRunning)
                     SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");
