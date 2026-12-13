@@ -1,0 +1,422 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace Day8.Launcher.App
+{
+    /// <summary>
+    /// The Day8 Launcher window: server browser, server details with Play, direct connect,
+    /// play without a server, and settings. Built in code (no XAML) to keep it small.
+    /// </summary>
+    public sealed class MainWindow : Window
+    {
+        private static readonly IBrush Bg = Brush.Parse("#141210");
+        private static readonly IBrush Panel = Brush.Parse("#1c1916");
+        private static readonly IBrush Line = Brush.Parse("#2c2824");
+        private static readonly IBrush Muted = Brush.Parse("#9c948a");
+        private static readonly IBrush Fg = Brush.Parse("#ece6dc");
+        private static readonly IBrush Accent = Brush.Parse("#c23a2b");
+        private static readonly IBrush Good = Brush.Parse("#7cc48a");
+        private static readonly IBrush Warn = Brush.Parse("#e0a84f");
+
+        private readonly LauncherSettings _settings = LauncherSettings.Load();
+        private GameInstall _game;
+        private List<Day8Server> _servers = new List<Day8Server>();
+        private Day8Server _selected;
+        private bool _busy;
+
+        private readonly TextBlock _setupStatus = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+        private readonly TextBox _search = new TextBox { Watermark = "Search servers, tags, language…", Width = 280 };
+        private readonly ListBox _list = new ListBox { Background = Brushes.Transparent };
+        private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
+        private readonly StackPanel _details = new StackPanel { Spacing = 10 };
+        private readonly TextBox _direct = new TextBox { Watermark = "IP:port, e.g. 167.235.2.87:26900", Width = 260 };
+        private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Muted };
+        private readonly ProgressBar _progress = new ProgressBar { IsIndeterminate = true, Width = 140, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Button _startAnyway = new Button { Content = "Start anyway", IsVisible = false };
+        private readonly ContentControl _main = new ContentControl();
+        private Control _browserView, _settingsView;
+        private readonly List<Button> _playButtons = new List<Button>();
+        private string _pendingAfterWarning;
+
+        public new bool Loaded { get; private set; }
+
+        public MainWindow()
+        {
+            Title = "Day8 Launcher";
+            Width = 1120; Height = 700; MinWidth = 860; MinHeight = 560;
+            Background = Bg;
+            try
+            {
+                using var s = typeof(MainWindow).Assembly.GetManifestResourceStream("day8.png");
+                if (s != null) Icon = new WindowIcon(s);
+            }
+            catch { }
+
+            _browserView = BuildBrowser();
+            _settingsView = new Border();
+            _main.Content = _browserView;
+
+            var root = new DockPanel();
+            var top = BuildTopBar(); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
+            var bottom = BuildBottomBar(); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
+            root.Children.Add(_main);
+            Content = root;
+
+            _search.TextChanged += (_, __) => FillList();
+            _list.SelectionChanged += (_, __) => { _selected = _list.SelectedItem as Day8Server; ShowDetails(); };
+            _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true); };
+            Opened += async (_, __) => await Refresh();
+            if (!IsVisible) Dispatcher.UIThread.Post(async () => await Refresh());
+            ShowDetails();
+        }
+
+        // ---------------------------------------------------------------- layout
+
+        private Control BuildTopBar()
+        {
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            brand.Children.Add(new TextBlock { Text = "Day", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Fg });
+            brand.Children.Add(new TextBlock { Text = "8", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Accent });
+            brand.Children.Add(new TextBlock { Text = "  Launcher", FontSize = 16, Foreground = Muted, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) });
+
+            var refresh = new Button { Content = "Refresh" };
+            refresh.Click += async (_, __) => await Refresh();
+            var settings = new Button { Content = "Settings" };
+            settings.Click += (_, __) => { if (_main.Content == _settingsView) ShowBrowser(); else ShowSettings(); };
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(_setupStatus); right.Children.Add(refresh); right.Children.Add(settings);
+
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+            g.Children.Add(brand);
+            Grid.SetColumn(right, 1); g.Children.Add(right);
+            return new Border { Child = g, Padding = new Thickness(20, 12), BorderBrush = Line, BorderThickness = new Thickness(0, 0, 0, 1) };
+        }
+
+        private Control BuildBrowser()
+        {
+            _list.ItemTemplate = new FuncDataTemplate<Day8Server>((s, _) => ServerRow(s), supportsRecycling: false);
+
+            var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 8) };
+            head.Children.Add(new TextBlock { Text = "Servers", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Fg, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(_search, 1); head.Children.Add(_search);
+
+            var colHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,90,70"), Margin = new Thickness(12, 0, 12, 4) };
+            colHead.Children.Add(Small("NAME"));
+            var p = Small("PLAYERS"); Grid.SetColumn(p, 1); colHead.Children.Add(p);
+            var pi = Small("PING"); Grid.SetColumn(pi, 2); colHead.Children.Add(pi);
+
+            var left = new DockPanel { Margin = new Thickness(20, 16, 10, 12) };
+            DockPanel.SetDock(head, Dock.Top); left.Children.Add(head);
+            DockPanel.SetDock(colHead, Dock.Top); left.Children.Add(colHead);
+            DockPanel.SetDock(_listInfo, Dock.Bottom); left.Children.Add(_listInfo);
+            left.Children.Add(new Border { Child = _list, Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1) });
+
+            var right = new Border
+            {
+                Child = new ScrollViewer { Content = _details },
+                Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1),
+                Padding = new Thickness(18), Margin = new Thickness(10, 16, 20, 12),
+            };
+
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,400") };
+            g.Children.Add(left);
+            Grid.SetColumn(right, 1); g.Children.Add(right);
+            return g;
+        }
+
+        private Control BuildBottomBar()
+        {
+            var connect = new Button { Content = "Connect" };
+            connect.Click += async (_, __) => await Launch(_direct.Text?.Trim(), false);
+            var alone = new Button { Content = "Play without server" };
+            alone.Click += async (_, __) => await Launch("", false);
+            _playButtons.Add(connect); _playButtons.Add(alone);
+
+            var leftSide = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            leftSide.Children.Add(new TextBlock { Text = "Direct connect", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center });
+            leftSide.Children.Add(_direct); leftSide.Children.Add(connect);
+            leftSide.Children.Add(new Border { Width = 1, Background = Line, Margin = new Thickness(8, 4) });
+            leftSide.Children.Add(alone);
+
+            var rightSide = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };
+            rightSide.Children.Add(_progress); rightSide.Children.Add(_status); rightSide.Children.Add(_startAnyway);
+
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+            g.Children.Add(leftSide);
+            Grid.SetColumn(rightSide, 1); g.Children.Add(rightSide);
+            if (_settings.RecentDirect.Count > 0) _direct.Text = _settings.RecentDirect[0];
+            return new Border { Child = g, Padding = new Thickness(20, 10), BorderBrush = Line, BorderThickness = new Thickness(0, 1, 0, 0) };
+        }
+
+        private Control ServerRow(Day8Server s)
+        {
+            if (s == null) return new TextBlock();
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,90,70"), Margin = new Thickness(2, 4) };
+            var name = new StackPanel();
+            name.Children.Add(new TextBlock { Text = s.Name, FontWeight = FontWeight.SemiBold, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis });
+            var sub = string.Join("  ·  ", new[] { string.Join(", ", s.Tags ?? new List<string>()), s.Locale, s.World }.Where(x => !string.IsNullOrEmpty(x)));
+            name.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis });
+            g.Children.Add(name);
+            var players = new TextBlock { Text = $"{s.Players}/{s.MaxPlayers}", Foreground = Fg, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(players, 1); g.Children.Add(players);
+            var ping = new TextBlock { Text = s.PingMs.HasValue ? $"{s.PingMs} ms" : "–", VerticalAlignment = VerticalAlignment.Center,
+                                       Foreground = !s.PingMs.HasValue ? Muted : s.PingMs < 80 ? Good : s.PingMs < 160 ? Fg : Warn };
+            Grid.SetColumn(ping, 2); g.Children.Add(ping);
+            return g;
+        }
+
+        private void ShowDetails()
+        {
+            _details.Children.Clear();
+            _playButtons.RemoveAll(b => b.Tag as string == "play");
+            var s = _selected;
+            if (s == null)
+            {
+                _details.Children.Add(new TextBlock { Text = "Pick a server", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Fg });
+                _details.Children.Add(new TextBlock { Text = "Day8 servers run sandboxed Lua resources: roleplay, jobs, minigames. The launcher installs what a server needs and starts 7 Days to Die for you.", TextWrapping = TextWrapping.Wrap, Foreground = Muted });
+                return;
+            }
+            _details.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrEmpty(s.Description))
+                _details.Children.Add(new TextBlock { Text = s.Description, TextWrapping = TextWrapping.Wrap, Foreground = Muted });
+
+            var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto") };
+            void Fact(int row, string k, string v)
+            {
+                var a = new TextBlock { Text = k, Foreground = Muted, Margin = new Thickness(0, 2) }; Grid.SetRow(a, row); facts.Children.Add(a);
+                var b = new TextBlock { Text = v, Foreground = Fg, Margin = new Thickness(0, 2), TextWrapping = TextWrapping.Wrap }; Grid.SetRow(b, row); Grid.SetColumn(b, 1); facts.Children.Add(b);
+            }
+            Fact(0, "Players", $"{s.Players} / {s.MaxPlayers}");
+            Fact(1, "Ping", s.PingMs.HasValue ? $"{s.PingMs} ms" : "no answer");
+            Fact(2, "Address", s.Address);
+            Fact(3, "World", s.World);
+            Fact(4, "Game", s.GameVersion);
+            Fact(5, "Day8", s.Day8Version);
+            _details.Children.Add(facts);
+
+            if (s.Tags?.Count > 0) _details.Children.Add(Chips(s.Tags, Line));
+            _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
+            _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a211d")) : new TextBlock { Text = "none listed", Foreground = Muted });
+
+            // Content sync lives here (T2.4): download progress for the server's resources.
+            var content = new Border
+            {
+                Background = Brush.Parse("#191613"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12),
+                Child = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new TextBlock { Text = "Server files", FontWeight = FontWeight.SemiBold, Foreground = Fg },
+                        new TextBlock { Text = string.IsNullOrEmpty(s.ContentUrl)
+                            ? "This server needs no extra downloads. Automatic downloads of server resources come in a next launcher version."
+                            : "This server offers resource downloads. Automatic downloading comes in a next launcher version.", TextWrapping = TextWrapping.Wrap, Foreground = Muted, FontSize = 12 },
+                    },
+                },
+            };
+            _details.Children.Add(content);
+
+            var play = new Button
+            {
+                Content = "PLAY", Tag = "play", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+                FontSize = 20, FontWeight = FontWeight.Bold, Padding = new Thickness(0, 14), Background = Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
+                IsEnabled = !_busy,
+            };
+            play.Click += async (_, __) => await Launch(s.Address, false);
+            _playButtons.Add(play);
+            _details.Children.Add(play);
+        }
+
+        private static Control Chips(IEnumerable<string> items, IBrush bg)
+        {
+            var w = new WrapPanel();
+            foreach (var t in items)
+                w.Children.Add(new Border { Background = bg, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 6, 6),
+                                            Child = new TextBlock { Text = t, FontSize = 12, Foreground = Fg } });
+            return w;
+        }
+
+        private static TextBlock Small(string t) => new TextBlock { Text = t, FontSize = 11, Foreground = Muted };
+
+        // ---------------------------------------------------------------- settings
+
+        public void ShowBrowser() => _main.Content = _browserView;
+
+        public void ShowSettings()
+        {
+            _settingsView = BuildSettings();
+            _main.Content = _settingsView;
+        }
+
+        private Control BuildSettings()
+        {
+            var g = _game ?? new GameInstall();
+            var steam = new TextBox { Text = _settings.SteamRootOverride ?? "", Watermark = g.SteamRoot ?? "not found" };
+            var gameDir = new TextBox { Text = _settings.GameDirOverride ?? "", Watermark = g.GameDir ?? "not found" };
+            var master = new TextBox { Text = _settings.MasterUrl ?? ServerList.DefaultUrl };
+            var proton = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            var protons = SteamLocator.ListProtons(g.SteamRoot);
+            proton.Items.Add($"Same as Steam ({g.ProtonName ?? "auto"})");
+            foreach (var (name, _) in protons) proton.Items.Add(name);
+            var current = protons.FindIndex(p => p.path == _settings.ProtonOverride);
+            proton.SelectedIndex = current >= 0 ? current + 1 : 0;
+
+            var form = new StackPanel { Spacing = 8, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(24, 18) };
+            form.Children.Add(new TextBlock { Text = "Settings", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Fg });
+            form.Children.Add(new TextBlock { Text = "Leave a field empty to use what the launcher found (shown greyed out).", Foreground = Muted });
+            void Row(string label, Control c, string found)
+            {
+                form.Children.Add(new TextBlock { Text = label, Foreground = Fg, Margin = new Thickness(0, 10, 0, 0) });
+                form.Children.Add(c);
+                if (found != null) form.Children.Add(new TextBlock { Text = found, Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            }
+            Row("Steam folder", steam, $"Found: {g.SteamRoot ?? "nothing"}  ·  Steam is {(g.SteamRunning ? "running" : "not running")}");
+            Row("7 Days to Die folder", gameDir, $"Found: {g.GameDir ?? "nothing"}{(g.BuildId != null ? $"  ·  build {g.BuildId}" : "")}");
+            if (!GameInstall.IsWindows) Row("Proton (Linux)", proton, $"In use: {g.ProtonPath ?? "not found"}");
+            Row("Server list address", master, null);
+
+            var save = new Button { Content = "Save", Background = Accent, Foreground = Brushes.White };
+            save.Click += async (_, __) =>
+            {
+                _settings.SteamRootOverride = string.IsNullOrWhiteSpace(steam.Text) ? null : steam.Text.Trim();
+                _settings.GameDirOverride = string.IsNullOrWhiteSpace(gameDir.Text) ? null : gameDir.Text.Trim();
+                _settings.MasterUrl = string.IsNullOrWhiteSpace(master.Text) ? ServerList.DefaultUrl : master.Text.Trim();
+                _settings.ProtonOverride = proton.SelectedIndex > 0 ? protons[proton.SelectedIndex - 1].path : null;
+                _settings.Save();
+                ShowBrowser();
+                await Refresh();
+            };
+            var back = new Button { Content = "Back" };
+            back.Click += (_, __) => ShowBrowser();
+            var logs = new Button { Content = "Open log folder" };
+            logs.Click += (_, __) => OpenFolder(GameStarter.LogDir());
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 16, 0, 0) };
+            buttons.Children.Add(save); buttons.Children.Add(back); buttons.Children.Add(logs);
+            form.Children.Add(buttons);
+
+            form.Children.Add(new TextBlock
+            {
+                Text = $"Day8 Launcher {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)} by Steel Hull Studio. Settings file: {LauncherSettings.FilePath()}\n" +
+                       "Built with Avalonia (MIT) and .NET (MIT). 7 Days to Die is a trademark of The Fun Pimps; Day8 is not affiliated with The Fun Pimps.",
+                Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 24, 0, 0),
+            });
+            return new ScrollViewer { Content = form };
+        }
+
+        private static void OpenFolder(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo(GameInstall.IsWindows ? "explorer" : "xdg-open", dir) { UseShellExecute = false });
+            }
+            catch { }
+        }
+
+        // ---------------------------------------------------------------- data
+
+        private async Task Refresh()
+        {
+            SetStatus("Looking for Steam and 7 Days to Die…", busyIndicator: true);
+            _game = await Task.Run(() => _settings.Detect());
+            if (_game.Ready) { _setupStatus.Text = "● Ready to play"; _setupStatus.Foreground = Good; }
+            else { _setupStatus.Text = "● " + (_game.Problems.FirstOrDefault() ?? "Not ready"); _setupStatus.Foreground = Warn; }
+
+            SetStatus("Loading the server list…", busyIndicator: true);
+            try
+            {
+                var list = await ServerList.FetchAsync(_settings.MasterUrl);
+                _servers = list;
+                FillList();
+                await ServerList.PingAll(list);
+                FillList();
+                SetStatus(_game.Ready ? "Ready." : string.Join(" ", _game.Problems), busyIndicator: false, warn: !_game.Ready);
+            }
+            catch (Exception e)
+            {
+                SetStatus("The server list could not be loaded: " + e.Message, busyIndicator: false, warn: true);
+            }
+            Loaded = true;
+        }
+
+        private void FillList()
+        {
+            var q = (_search.Text ?? "").Trim().ToLowerInvariant();
+            var shown = _servers.Where(s => q.Length == 0 ||
+                    (s.Name ?? "").ToLowerInvariant().Contains(q) || (s.Description ?? "").ToLowerInvariant().Contains(q) ||
+                    (s.Locale ?? "").ToLowerInvariant().Contains(q) || (s.Tags ?? new List<string>()).Any(t => t.ToLowerInvariant().Contains(q)))
+                .OrderByDescending(s => s.Players).ThenBy(s => s.PingMs ?? 9999).ToList();
+            var keep = _selected?.Id ?? _settings.LastServerId;
+            _list.ItemsSource = shown;
+            _list.SelectedItem = shown.FirstOrDefault(s => s.Id == keep) ?? shown.FirstOrDefault();
+            _listInfo.Text = _servers.Count == 0 ? "No Day8 servers online right now." : $"{shown.Count} of {_servers.Count} server(s)";
+        }
+
+        // ---------------------------------------------------------------- launching
+
+        private async Task Launch(string address, bool force)
+        {
+            if (_busy) return;
+            string ip = null; int port = 0;
+            if (!string.IsNullOrEmpty(address))
+            {
+                var parts = address.Split(':');
+                if (parts.Length != 2 || !int.TryParse(parts[1], out port) || port < 1 || port > 65535 || parts[0].Length == 0)
+                { SetStatus("Use IP:port, for example 167.235.2.87:26900", warn: true); return; }
+                ip = parts[0];
+            }
+            _game = await Task.Run(() => _settings.Detect());
+            if (!_game.Ready) { SetStatus(string.Join(" ", _game.Problems), warn: true); return; }
+            if (!force && GameStarter.AlreadyRunning())
+            {
+                _pendingAfterWarning = address;
+                SetStatus("7 Days to Die is already running. Close it first: two copies break each other.", warn: true);
+                _startAnyway.IsVisible = true;
+                return;
+            }
+
+            if (_selected != null && address == _selected.Address) _settings.LastServerId = _selected.Id;
+            else if (!string.IsNullOrEmpty(address)) _settings.RememberDirect(address);
+            try { _settings.Save(); } catch { }
+
+            SetBusy(true);
+            SetStatus(ip == null ? "Starting 7 Days to Die…" : $"Starting 7 Days to Die and connecting to {address}…", busyIndicator: true);
+            try
+            {
+                var r = await Task.Run(() => GameStarter.StartDetached(_game, ip, port));
+                await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
+                if (r.GameRunning)
+                    SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");
+                else
+                    SetStatus($"{r.Problem}. Details: {r.LogPath}", warn: true);
+            }
+            catch (Exception e) { SetStatus("Could not start the game: " + e.Message, warn: true); }
+            finally { SetBusy(false); }
+        }
+
+        private void SetBusy(bool busy)
+        {
+            _busy = busy;
+            foreach (var b in _playButtons) b.IsEnabled = !busy;
+        }
+
+        private void SetStatus(string text, bool busyIndicator = false, bool warn = false)
+        {
+            _status.Text = text;
+            _status.Foreground = warn ? Warn : Muted;
+            _progress.IsVisible = busyIndicator;
+            if (!warn) _startAnyway.IsVisible = false;
+        }
+    }
+}

@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace Day8.Launcher
+{
+    /// <summary>Launcher settings, kept in ~/.config/day8/launcher.json (Windows: %APPDATA%\Day8\launcher.json).</summary>
+    public sealed class LauncherSettings
+    {
+        public string SteamRootOverride { get; set; }
+        public string GameDirOverride { get; set; }
+        public string ProtonOverride { get; set; }
+        public string MasterUrl { get; set; } = ServerList.DefaultUrl;
+        public string LastServerId { get; set; }
+        public List<string> RecentDirect { get; set; } = new List<string>();
+
+        public static string FilePath()
+        {
+            var dir = GameInstall.IsWindows
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Day8")
+                : Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is string x && x.Length > 0 ? x
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"), "day8");
+            return Path.Combine(dir, "launcher.json");
+        }
+
+        public static LauncherSettings Load()
+        {
+            try
+            {
+                var p = FilePath();
+                if (File.Exists(p)) return JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(p)) ?? new LauncherSettings();
+            }
+            catch { }
+            return new LauncherSettings();
+        }
+
+        public void Save()
+        {
+            var p = FilePath();
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        }
+
+        public void RememberDirect(string address)
+        {
+            RecentDirect.Remove(address);
+            RecentDirect.Insert(0, address);
+            if (RecentDirect.Count > 8) RecentDirect = RecentDirect.Take(8).ToList();
+        }
+
+        /// <summary>Detection with the user's overrides applied.</summary>
+        public GameInstall Detect()
+        {
+            var g = SteamLocator.Find(string.IsNullOrWhiteSpace(SteamRootOverride) ? null : SteamRootOverride);
+            if (!string.IsNullOrWhiteSpace(GameDirOverride))
+            {
+                var exe = Path.Combine(GameDirOverride, "7DaysToDie.exe");
+                if (File.Exists(exe))
+                {
+                    g.GameDir = GameDirOverride; g.GameExe = exe;
+                    g.Problems.RemoveAll(p => p.Contains("not installed through Steam"));
+                    if (g.CompatDataPath == null && g.SteamRoot != null) g.CompatDataPath = Path.Combine(g.SteamRoot, "steamapps", "compatdata", SteamLocator.AppId);
+                }
+                else g.Problems.Add($"No 7DaysToDie.exe in the chosen game folder {GameDirOverride}");
+            }
+            if (!GameInstall.IsWindows && !string.IsNullOrWhiteSpace(ProtonOverride))
+            {
+                if (File.Exists(ProtonOverride)) { g.ProtonPath = ProtonOverride; g.ProtonName = Path.GetFileName(Path.GetDirectoryName(ProtonOverride)); g.Problems.RemoveAll(p => p.StartsWith("Proton was not found")); }
+                else g.Problems.Add($"The chosen Proton does not exist: {ProtonOverride}");
+            }
+            return g;
+        }
+    }
+}

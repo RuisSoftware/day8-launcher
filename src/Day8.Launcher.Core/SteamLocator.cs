@@ -127,6 +127,21 @@ namespace Day8.Launcher
             else g.Problems.Add($"Proton was not found (Steam uses '{g.ProtonName}' for 7 Days to Die). Start the game once from Steam so Steam installs it.");
         }
 
+        /// <summary>All Proton versions found (Steam's own and compatibilitytools.d), as (name, path to the proton script).</summary>
+        public static List<(string name, string path)> ListProtons(string steamRoot)
+        {
+            var list = new List<(string, string)>();
+            if (GameInstall.IsWindows || steamRoot == null) return list;
+            var dirs = new List<string>();
+            var custom = Path.Combine(steamRoot, "compatibilitytools.d");
+            if (Directory.Exists(custom)) dirs.AddRange(Directory.GetDirectories(custom));
+            foreach (var c in Libraries(steamRoot).Select(l => Path.Combine(l, "steamapps", "common")).Where(Directory.Exists))
+                dirs.AddRange(Directory.GetDirectories(c).Where(d => Path.GetFileName(d).StartsWith("Proton", StringComparison.OrdinalIgnoreCase)));
+            foreach (var d in dirs.Distinct())
+                if (File.Exists(Path.Combine(d, "proton"))) list.Add((Path.GetFileName(d), Path.Combine(d, "proton")));
+            return list.OrderBy(x => x.Item1).ToList();
+        }
+
         public static bool IsSteamRunning()
         {
             try
