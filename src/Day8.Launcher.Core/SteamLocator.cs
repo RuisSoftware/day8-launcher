@@ -62,15 +62,9 @@ namespace Day8.Launcher
 
         public static IEnumerable<string> SteamRoots()
         {
-            if (GameInstall.IsWindows)
+            if (OperatingSystem.IsWindows())
             {
-                string reg = null;
-                try
-                {
-                    using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-                    reg = (k?.GetValue("SteamPath") as string)?.Replace('/', '\\');
-                }
-                catch { }
+                var reg = RegistrySteamPath();
                 if (reg != null) yield return reg;
                 yield return @"C:\Program Files (x86)\Steam";
                 yield break;
@@ -79,6 +73,17 @@ namespace Day8.Launcher
             yield return Path.Combine(home, ".local", "share", "Steam");
             yield return Path.Combine(home, ".steam", "steam");
             yield return Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"); // Flatpak
+        }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private static string RegistrySteamPath()
+        {
+            try
+            {
+                using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+                return (k?.GetValue("SteamPath") as string)?.Replace('/', '\\');
+            }
+            catch { return null; }
         }
 
         public static IEnumerable<string> Libraries(string steamRoot)

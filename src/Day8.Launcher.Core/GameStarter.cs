@@ -2,59 +2,225 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Day8.Launcher
 {
+    public sealed class StartResult
+    {
+        public int Pid;
+        public string LogPath;
+        public string Command;
+        /// <summary>A 7DaysToDie.exe process was seen running at the end of the check.</summary>
+        public bool GameRunning;
+        public string Problem;
+        /// <summary>How the game was started: "systemd-run", "setsid" or "windows".</summary>
+        public string Method;
+        public List<string> LogTail = new List<string>();
+    }
+
     /// <summary>
-    /// Starts 7 Days to Die without EasyAntiCheat and connects it to a server.
+    /// Starts 7 Days to Die without EasyAntiCheat and connects it to a server, fully detached from the
+    /// launcher: the game keeps running when the launcher (or the terminal it ran in) closes.
     /// Windows: the game exe directly (Steam must run; steam_appid.txt in the game folder ties it to Steam).
-    /// Linux: the same Windows build through the Proton version Steam uses for the game.
+    /// Linux: the same Windows build through the Proton version Steam uses, in its own session (setsid),
+    /// with Proton's output in ~/.local/share/day8/logs/game-start.log.
     /// </summary>
     public static class GameStarter
     {
         public static List<string> GameArguments(string ip, int port, string userDataFolder = null)
         {
-            var a = new List<string> { $"-ConnectToServerIP={ip}", $"-ConnectToServerPort={port}" };
+            var a = new List<string>();
+            if (!string.IsNullOrEmpty(ip) && port > 0) { a.Add($"-ConnectToServerIP={ip}"); a.Add($"-ConnectToServerPort={port}"); }
             if (!string.IsNullOrEmpty(userDataFolder)) a.Add($"-UserDataFolder={userDataFolder}");
             return a;
         }
 
-        public static ProcessStartInfo Build(GameInstall g, string ip, int port, string userDataFolder = null)
+        public static string LogDir()
+        {
+            var baseDir = GameInstall.IsWindows
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Day8")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "day8");
+            return Path.Combine(baseDir, "logs");
+        }
+
+        /// <summary>The command that runs the game (without the detaching wrapper), for display and tests.</summary>
+        public static (string file, List<string> args, Dictionary<string, string> env) Command(GameInstall g, string ip, int port, string userDataFolder = null)
         {
             if (g.GameExe == null) throw new InvalidOperationException("7 Days to Die was not found");
-            var args = GameArguments(ip, port, userDataFolder);
-            ProcessStartInfo psi;
-            if (GameInstall.IsWindows)
-            {
-                psi = new ProcessStartInfo(g.GameExe);
-            }
+            var env = new Dictionary<string, string> { ["SteamAppId"] = SteamLocator.AppId, ["SteamGameId"] = SteamLocator.AppId };
+            var args = new List<string>();
+            string file;
+            if (GameInstall.IsWindows) file = g.GameExe;
             else
             {
                 if (g.ProtonPath == null) throw new InvalidOperationException("Proton was not found");
-                psi = new ProcessStartInfo(g.ProtonPath);
-                psi.ArgumentList.Add("run");
-                psi.ArgumentList.Add(g.GameExe);
-                psi.Environment["STEAM_COMPAT_DATA_PATH"] = g.CompatDataPath;
-                psi.Environment["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = g.SteamRoot;
+                file = g.ProtonPath;
+                args.Add("run"); args.Add(g.GameExe);
+                env["STEAM_COMPAT_DATA_PATH"] = g.CompatDataPath;
+                env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = g.SteamRoot;
             }
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            psi.WorkingDirectory = g.GameDir;
-            psi.Environment["SteamAppId"] = SteamLocator.AppId;
-            psi.Environment["SteamGameId"] = SteamLocator.AppId;
-            psi.UseShellExecute = false;
-            return psi;
+            args.AddRange(GameArguments(ip, port, userDataFolder));
+            return (file, args, env);
         }
 
-        public static string Describe(ProcessStartInfo psi)
+        public static string Describe(string file, IEnumerable<string> args) =>
+            string.Join(" ", new[] { file }.Concat(args).Select(s => s.Contains(' ') ? $"\"{s}\"" : s));
+
+        /// <summary>Starts the game detached and returns at once (use <see cref="WaitForGame"/> to check it came up).</summary>
+        public static StartResult StartDetached(GameInstall g, string ip, int port, string userDataFolder = null)
         {
-            var parts = new List<string> { Quote(psi.FileName) };
-            foreach (var a in psi.ArgumentList) parts.Add(Quote(a));
-            return string.Join(" ", parts);
+            var (file, args, env) = Command(g, ip, port, userDataFolder);
+            Directory.CreateDirectory(LogDir());
+            var log = Path.Combine(LogDir(), "game-start.log");
+            var r = new StartResult { LogPath = log, Command = Describe(file, args) };
+            File.AppendAllText(log, $"\n===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} day8-launcher start =====\n{r.Command}\n");
+
+            ProcessStartInfo psi;
+            if (GameInstall.IsWindows)
+            {
+                // ShellExecute starts the game as an independent process; it is not tied to this console.
+                psi = new ProcessStartInfo(file) { UseShellExecute = true, WorkingDirectory = g.GameDir };
+                foreach (var a in args) psi.ArgumentList.Add(a);
+                foreach (var kv in env) Environment.SetEnvironmentVariable(kv.Key, kv.Value); // inherited by the child
+                var p = Process.Start(psi);
+                r.Pid = p?.Id ?? 0;
+                return r;
+            }
+
+            // Linux, preferred: a transient systemd user unit. The game then belongs to the user's systemd,
+            // not to the launcher, a terminal or a distrobox-host-exec session.
+            if (SystemdRunAvailable())
+            {
+                var unit = $"day8-7dtd-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+                var sr = new ProcessStartInfo("systemd-run") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (var a in new[] { "--user", $"--unit={unit}", "--collect", "--quiet", $"--working-directory={g.GameDir}",
+                                          "-p", $"StandardOutput=append:{log}", "-p", $"StandardError=append:{log}" })
+                    sr.ArgumentList.Add(a);
+                foreach (var kv in env) sr.ArgumentList.Add($"--setenv={kv.Key}={kv.Value}");
+                sr.ArgumentList.Add(file);
+                foreach (var a in args) sr.ArgumentList.Add(a);
+                using var p = Process.Start(sr);
+                var err = p.StandardError.ReadToEnd();
+                p.WaitForExit(10000);
+                if (p.ExitCode == 0)
+                {
+                    r.Method = "systemd-run";
+                    r.Pid = MainPid(unit);
+                    File.AppendAllText(log, $"(started as systemd user unit {unit})\n");
+                    return r;
+                }
+                File.AppendAllText(log, $"systemd-run failed ({p.ExitCode}): {err.Trim()} - falling back to setsid\n");
+            }
+
+            // Linux fallback: new session (setsid) so closing the launcher, its terminal or a distrobox-host-exec
+            // session does not take Proton down; output goes to the log; the shell prints the pid and exits.
+            psi = new ProcessStartInfo("/bin/sh")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardInput = false,
+                WorkingDirectory = g.GameDir,
+            };
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("setsid \"$@\" >>\"$DAY8_LOG\" 2>&1 </dev/null & echo $!");
+            psi.ArgumentList.Add("day8-start");
+            psi.ArgumentList.Add(file);
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
+            psi.Environment["DAY8_LOG"] = log;
+            using (var sh = Process.Start(psi))
+            {
+                var pidText = sh.StandardOutput.ReadLine();
+                sh.WaitForExit(5000);
+                int.TryParse(pidText, out r.Pid);
+            }
+            r.Method = "setsid";
+            return r;
         }
 
-        private static string Quote(string s) => s.Contains(' ') ? $"\"{s}\"" : s;
+        private static bool SystemdRunAvailable()
+        {
+            if (GameInstall.IsWindows) return false;
+            if (Environment.GetEnvironmentVariable("DAY8_NO_SYSTEMD") == "1") return false;
+            var path = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':');
+            if (!path.Any(d => File.Exists(Path.Combine(d, "systemd-run")))) return false;
+            var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            return !string.IsNullOrEmpty(runtime) && Directory.Exists(Path.Combine(runtime, "systemd"));
+        }
 
-        public static Process Start(GameInstall g, string ip, int port, string userDataFolder = null) =>
-            Process.Start(Build(g, ip, port, userDataFolder));
+        private static int MainPid(string unit)
+        {
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo("systemctl") { UseShellExecute = false, RedirectStandardOutput = true, ArgumentList = { "--user", "show", "-p", "MainPID", "--value", unit } });
+                var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(3000);
+                return int.TryParse(o.Trim(), out var pid) ? pid : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// Watches for up to <paramref name="seconds"/>: done as soon as 7DaysToDie.exe runs; reports a
+        /// problem when the started process ends first. Fills the last log lines for the player.
+        /// </summary>
+        public static async Task WaitForGame(StartResult r, int seconds = 45, Action<int> tick = null, CancellationToken ct = default)
+        {
+            for (int s = 0; s < seconds && !ct.IsCancellationRequested; s++)
+            {
+                if (GameProcesses().Any()) { r.GameRunning = true; break; }
+                if (r.Pid > 0 && !Alive(r.Pid)) { r.Problem = "the game process stopped right after starting"; break; }
+                tick?.Invoke(s);
+                await Task.Delay(1000, ct).ConfigureAwait(false);
+            }
+            if (!r.GameRunning && r.Problem == null) r.Problem = $"7DaysToDie.exe did not appear within {seconds} s";
+            try { r.LogTail = File.ReadLines(r.LogPath).Reverse().Take(15).Reverse().ToList(); } catch { }
+        }
+
+        /// <summary>
+        /// Running game processes. On Linux only the Wine process whose program is 7DaysToDie.exe counts,
+        /// not Proton's python script or its steam.exe wrapper.
+        /// </summary>
+        public static IEnumerable<int> GameProcesses()
+        {
+            if (GameInstall.IsWindows)
+                return Process.GetProcessesByName("7DaysToDie").Select(p => p.Id).ToList();
+            var list = new List<int>();
+            foreach (var (pid, argv) in LinuxProcesses())
+                if (argv.Length > 0 && argv[0].EndsWith("7DaysToDie.exe", StringComparison.OrdinalIgnoreCase)) list.Add(pid);
+            return list;
+        }
+
+        /// <summary>Linux: Proton runs for this game (any `proton run .../7DaysToDie.exe`), even before the game itself appears.</summary>
+        public static IEnumerable<int> ProtonRuns()
+        {
+            if (GameInstall.IsWindows) return Enumerable.Empty<int>();
+            return LinuxProcesses()
+                .Where(p => p.argv.Length >= 3 && p.argv.Any(a => a.EndsWith("/proton")) && p.argv.Contains("run") && p.argv.Any(a => a.EndsWith("7DaysToDie.exe")))
+                .Select(p => p.pid).ToList();
+        }
+
+        /// <summary>True when 7 Days to Die (or a Proton start of it) is already running; a second copy in the same Proton prefix breaks both.</summary>
+        public static bool AlreadyRunning() => GameProcesses().Any() || ProtonRuns().Any();
+
+        private static IEnumerable<(int pid, string[] argv)> LinuxProcesses()
+        {
+            foreach (var d in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(d), out var pid)) continue;
+                string raw;
+                try { raw = File.ReadAllText(Path.Combine(d, "cmdline")); } catch { continue; }
+                if (raw.Length == 0) continue;
+                yield return (pid, raw.TrimEnd('\0').Split('\0'));
+            }
+        }
+
+        private static bool Alive(int pid)
+        {
+            if (!GameInstall.IsWindows) return Directory.Exists($"/proc/{pid}");
+            try { return !Process.GetProcessById(pid).HasExited; } catch { return false; }
+        }
     }
 }
