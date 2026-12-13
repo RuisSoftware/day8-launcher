@@ -1,0 +1,77 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Day8.Launcher;
+
+// day8-launcher: command-line version of the Day8 Launcher core (the window version builds on the same core).
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        var cmd = args.Length > 0 ? args[0] : "help";
+        try
+        {
+            switch (cmd)
+            {
+                case "info": return Info();
+                case "list": return await List(args.Contains("--no-ping"));
+                case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"));
+                default:
+                    Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
+                                      "day8-launcher list               Day8 servers with ping and players\n" +
+                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run]");
+                    return cmd == "help" ? 0 : 2;
+            }
+        }
+        catch (Exception e) { Console.Error.WriteLine("error: " + e.Message); return 1; }
+    }
+
+    private static int Info()
+    {
+        var g = SteamLocator.Find();
+        Console.WriteLine($"Steam:          {g.SteamRoot ?? "not found"}  ({(g.SteamRunning ? "running" : "not running")})");
+        Console.WriteLine($"7 Days to Die:  {g.GameDir ?? "not found"}  (build {g.BuildId ?? "?"})");
+        if (!GameInstall.IsWindows) Console.WriteLine($"Proton:         {g.ProtonPath ?? "not found"}  (Steam setting: {g.ProtonName})");
+        foreach (var p in g.Problems) Console.WriteLine("problem:        " + p);
+        Console.WriteLine(g.Ready ? "Ready to play." : "Not ready yet.");
+        return g.Ready ? 0 : 1;
+    }
+
+    private static async Task<int> List(bool noPing)
+    {
+        var servers = await ServerList.FetchAsync();
+        if (!noPing) await ServerList.PingAll(servers);
+        if (servers.Count == 0) { Console.WriteLine("No Day8 servers online right now."); return 0; }
+        Console.WriteLine($"{"ID",-14}{"NAME",-34}{"PLAYERS",-9}{"PING",-7}{"LANG",-7}TAGS");
+        foreach (var s in servers.OrderByDescending(s => s.Players))
+            Console.WriteLine($"{s.Id,-14}{Trim(s.Name, 33),-34}{s.Players + "/" + s.MaxPlayers,-9}{(s.PingMs?.ToString() ?? "-"),-7}{s.Locale,-7}{string.Join(", ", s.Tags)}");
+        return 0;
+    }
+
+    private static async Task<int> Join(string target, bool dryRun)
+    {
+        if (string.IsNullOrEmpty(target)) throw new Exception("which server? use an id from 'list' or ip:port");
+        string ip; int port;
+        if (target.Contains(':'))
+        {
+            var parts = target.Split(':'); ip = parts[0]; port = int.Parse(parts[1]);
+        }
+        else
+        {
+            var s = (await ServerList.FetchAsync()).FirstOrDefault(x => x.Id == target) ?? throw new Exception($"no server with id {target}");
+            ip = s.Ip; port = s.Port;
+            Console.WriteLine($"Joining {s.Name} ({s.Address}), resources: {string.Join(", ", s.Resources)}");
+        }
+        var g = SteamLocator.Find();
+        foreach (var p in g.Problems) Console.WriteLine("problem: " + p);
+        var psi = GameStarter.Build(g, ip, port);
+        Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(psi));
+        if (dryRun) return 0;
+        if (!g.Ready) throw new Exception("not ready to start the game (see problems above)");
+        System.Diagnostics.Process.Start(psi);
+        Console.WriteLine("7 Days to Die is starting and will connect by itself.");
+        return 0;
+    }
+
+    private static string Trim(string s, int n) => string.IsNullOrEmpty(s) ? "" : s.Length <= n ? s : s.Substring(0, n - 1) + "…";
+}

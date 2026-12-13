@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Day8.Launcher
+{
+    public sealed class Day8Server
+    {
+        [JsonPropertyName("id")] public string Id { get; set; }
+        [JsonPropertyName("ip")] public string Ip { get; set; }
+        [JsonPropertyName("port")] public int Port { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; }
+        [JsonPropertyName("description")] public string Description { get; set; }
+        [JsonPropertyName("tags")] public List<string> Tags { get; set; } = new List<string>();
+        [JsonPropertyName("locale")] public string Locale { get; set; }
+        [JsonPropertyName("players")] public int Players { get; set; }
+        [JsonPropertyName("maxPlayers")] public int MaxPlayers { get; set; }
+        [JsonPropertyName("world")] public string World { get; set; }
+        [JsonPropertyName("gameVersion")] public string GameVersion { get; set; }
+        [JsonPropertyName("day8Version")] public string Day8Version { get; set; }
+        [JsonPropertyName("requireLauncher")] public bool RequireLauncher { get; set; }
+        [JsonPropertyName("contentUrl")] public string ContentUrl { get; set; }
+        [JsonPropertyName("resources")] public List<string> Resources { get; set; } = new List<string>();
+
+        /// <summary>Filled by <see cref="ServerList.PingAll"/>: round trip of a Steam A2S query, null when it did not answer.</summary>
+        [JsonIgnore] public int? PingMs { get; set; }
+        [JsonIgnore] public string Address => $"{Ip}:{Port}";
+    }
+
+    /// <summary>Reads the Day8 server list and measures ping/players with Steam A2S queries.</summary>
+    public static class ServerList
+    {
+        public const string DefaultUrl = "https://day8.steelhullstudio.nl/api/v1/servers";
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+        static ServerList() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("Day8Launcher/0.1");
+
+        public static async Task<List<Day8Server>> FetchAsync(string url = null, CancellationToken ct = default)
+        {
+            var json = await Http.GetStringAsync(url ?? DefaultUrl, ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.GetProperty("servers").Deserialize<List<Day8Server>>() ?? new List<Day8Server>();
+        }
+
+        public static async Task PingAll(IEnumerable<Day8Server> servers, int timeoutMs = 1500)
+        {
+            await Task.WhenAll(servers.Select(async s =>
+            {
+                var r = await A2s.InfoAsync(s.Ip, s.Port, timeoutMs).ConfigureAwait(false);
+                if (r == null) { s.PingMs = null; return; }
+                s.PingMs = r.Value.pingMs; s.Players = r.Value.players; s.MaxPlayers = r.Value.max;
+            })).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Steam A2S_INFO, the query the in-game browser uses too.</summary>
+    public static class A2s
+    {
+        public static async Task<(int pingMs, int players, int max, string name)?> InfoAsync(string ip, int port, int timeoutMs)
+        {
+            try
+            {
+                using var udp = new UdpClient();
+                udp.Connect(IPAddress.Parse(ip), port);
+                var q = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0x54 }.Concat(Encoding.ASCII.GetBytes("Source Engine Query\0")).ToArray();
+                var sw = Stopwatch.StartNew();
+                await udp.SendAsync(q, q.Length).ConfigureAwait(false);
+                var d = await Receive(udp, timeoutMs).ConfigureAwait(false);
+                if (d == null) return null;
+                if (d.Length >= 9 && d[4] == 0x41) // challenge
+                {
+                    var q2 = q.Concat(d.Skip(5).Take(4)).ToArray();
+                    await udp.SendAsync(q2, q2.Length).ConfigureAwait(false);
+                    d = await Receive(udp, timeoutMs).ConfigureAwait(false);
+                    if (d == null) return null;
+                }
+                var ping = (int)sw.ElapsedMilliseconds;
+                if (d.Length < 6 || d[4] != 0x49) return null;
+                int p = 6;
+                string Str() { var e = Array.IndexOf(d, (byte)0, p); if (e < 0) e = d.Length; var v = Encoding.UTF8.GetString(d, p, e - p); p = e + 1; return v; }
+                var name = Str(); Str(); Str(); Str();
+                p += 2;
+                if (p + 2 > d.Length) return null;
+                return (ping, d[p], d[p + 1], name);
+            }
+            catch { return null; }
+        }
+
+        private static async Task<byte[]> Receive(UdpClient udp, int timeoutMs)
+        {
+            var t = udp.ReceiveAsync();
+            if (await Task.WhenAny(t, Task.Delay(timeoutMs)).ConfigureAwait(false) != t) return null;
+            return t.Result.Buffer;
+        }
+    }
+}
