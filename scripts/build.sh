@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
-# Build day8-launcher as self-contained single files (no .NET needed on the player's PC):
-#   dist/linux-x64/day8-launcher   and   dist/win-x64/day8-launcher.exe
+# Build self-contained single files (no .NET needed on the player's PC) into dist/:
+#   dist/Day8Launcher-linux-x64, dist/Day8Launcher-win-x64.exe        (window app)
+#   dist/day8-launcher-linux-x64, dist/day8-launcher-win-x64.exe      (command line)
+# plus the Linux install files and SHA256SUMS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="$PWD"
 run() { if command -v dotnet >/dev/null; then (cd "$REPO" && "$@"); else distrobox-host-exec bash -lc "cd '$REPO' && $*"; fi; }
+OPTS="--self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -v q -nologo"
+mkdir -p dist
 for rid in linux-x64 win-x64; do
-  run dotnet publish src/Day8.Launcher.Cli -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o dist/$rid -v q -nologo
+  run dotnet publish src/Day8.Launcher.App -c Release -r $rid $OPTS -o dist/obj-app-$rid
+  run dotnet publish src/Day8.Launcher.Cli -c Release -r $rid $OPTS -o dist/obj-cli-$rid
 done
-( cd dist && sha256sum linux-x64/day8-launcher win-x64/day8-launcher.exe > SHA256SUMS )
-ls -la dist/linux-x64 dist/win-x64
+cp dist/obj-app-linux-x64/Day8Launcher dist/Day8Launcher-linux-x64
+cp dist/obj-app-win-x64/Day8Launcher.exe dist/Day8Launcher-win-x64.exe
+cp dist/obj-cli-linux-x64/day8-launcher dist/day8-launcher-linux-x64
+cp dist/obj-cli-win-x64/day8-launcher.exe dist/day8-launcher-win-x64.exe
+cp packaging/linux/install.sh packaging/linux/day8-launcher.desktop packaging/linux/day8-256.png dist/
+( cd dist && sha256sum Day8Launcher-linux-x64 Day8Launcher-win-x64.exe day8-launcher-linux-x64 day8-launcher-win-x64.exe > SHA256SUMS )
+ls -la dist | grep -v obj-

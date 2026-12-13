@@ -32,8 +32,17 @@ namespace Day8.Launcher
     {
         public static List<string> GameArguments(string ip, int port, string userDataFolder = null)
         {
-            var a = new List<string>();
-            if (!string.IsNullOrEmpty(ip) && port > 0) { a.Add($"-ConnectToServerIP={ip}"); a.Add($"-ConnectToServerPort={port}"); }
+            // -ConnectToServerIP/Port only pre-fill the game's "Connect to IP" field. What actually joins is the
+            // game's invite system: -SessionInvite=STM<ip>:<port> (STM = Steam listener) is taken up by
+            // InviteManager as soon as the main menu is open. Day8 servers always run mods, so allow joining them.
+            var a = new List<string> { "-SkipNewsScreen=true" };
+            if (!string.IsNullOrEmpty(ip) && port > 0)
+            {
+                a.Add($"-SessionInvite=STM{ip}:{port}");
+                a.Add("-AllowJoinConfigModded=true");
+                a.Add($"-ConnectToServerIP={ip}");
+                a.Add($"-ConnectToServerPort={port}");
+            }
             if (!string.IsNullOrEmpty(userDataFolder)) a.Add($"-UserDataFolder={userDataFolder}");
             return a;
         }

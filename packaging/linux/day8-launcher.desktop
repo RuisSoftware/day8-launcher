@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Day8 Launcher
+GenericName=Game launcher
+Comment=Find Day8 servers for 7 Days to Die and join them
+Exec=@BIN@ %U
+Icon=day8-launcher
+Terminal=false
+Categories=Game;
+Keywords=7 Days to Die;7DTD;Day8;roleplay;servers;
+StartupWMClass=Day8Launcher
