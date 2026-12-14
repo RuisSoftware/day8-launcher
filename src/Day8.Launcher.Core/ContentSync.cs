@@ -150,6 +150,7 @@ namespace Day8.Launcher
             // 2. Build this server's pack folders from links to the cache.
             var serverDir = ServerDir(server.Id ?? server.Address);
             var packsDir = Path.Combine(serverDir, "packs");
+            Directory.CreateDirectory(serverDir); // also for a server without any files (bare)
             if (Directory.Exists(packsDir)) Directory.Delete(packsDir, true); // only links and folders made by us
             foreach (var p in manifest.Packs)
             {
