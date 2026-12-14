@@ -47,6 +47,13 @@ namespace Day8.Launcher
         public List<string> ResourceDirs = new List<string>();   // client files of Day8 resources (for Day8Core client mode)
         public long TotalBytes, DownloadedBytes;
         public int Packs;
+        /// <summary>Folder with the content resources and content-order.txt (null when the server has none).</summary>
+        public string ContentDir;
+        public List<string> ContentResources = new List<string>();
+
+        /// <summary>The game argument that hands the content resources to Day8Core.</summary>
+        public List<string> GameArgs() =>
+            ContentDir == null ? new List<string>() : new List<string> { "-day8content=" + GameStarter.GamePath(ContentDir) };
     }
 
     /// <summary>
@@ -156,6 +163,17 @@ namespace Day8.Launcher
                     else File.CreateSymbolicLink(at, cached);
                 }
                 if (p.Kind == "resource") result.ResourceDirs.Add(dir); else result.ModDirs.Add(dir);
+            }
+            // Content resources (a game/ folder, docs/CONTENT_RESOURCES.md in day8-core): Day8Core registers them with
+            // the game in this order, from -day8content=<packs/resources>.
+            var content = manifest.Packs.Where(p => p.Kind == "resource" && p.Files.Any(f => f.Path.StartsWith("game/", StringComparison.Ordinal))).Select(p => p.Name).ToList();
+            if (content.Count > 0)
+            {
+                var resDir = Path.Combine(packsDir, "resources");
+                Directory.CreateDirectory(resDir);
+                File.WriteAllLines(Path.Combine(resDir, "content-order.txt"), content);
+                result.ContentDir = resDir;
+                result.ContentResources = content;
             }
             File.WriteAllBytes(Path.Combine(serverDir, "manifest.json"), raw);
             result.TotalBytes = prog.TotalBytes;

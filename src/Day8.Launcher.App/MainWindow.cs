@@ -504,6 +504,7 @@ namespace Day8.Launcher.App
             {
                 var start = _game;
                 string loadscreen = null;
+                var extraArgs = server?.UiArgs() ?? new List<string>();
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
                     var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version);
@@ -526,13 +527,14 @@ namespace Day8.Launcher.App
                         });
                         modDirs = sync.ModDirs;
                         loadscreen = GameStarter.FindLoadscreen(sync.ResourceDirs);
+                        extraArgs.AddRange(sync.GameArgs());
                         _filesBar.Value = 1;
                         _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +
                                           (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
-                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name, false, loadscreen, server?.UiArgs()));
+                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name, false, loadscreen, extraArgs));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
                 if (r.GameRunning)
                     SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");

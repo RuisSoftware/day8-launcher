@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -134,14 +135,15 @@ internal static class Program
         var shots = Environment.GetCommandLineArgs().Contains("--shots");
         if (Environment.GetCommandLineArgs().Contains("--vanilla")) Environment.SetEnvironmentVariable("DAY8_VANILLA_FLOW", "1");
         var loadscreen = GameStarter.FindLoadscreen(content.ResourceDirs);
-        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen, server?.UiArgs());
+        var extra = (server?.UiArgs() ?? new List<string>()).Concat(content.GameArgs()).ToList();
+        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen, extra);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
         if (dryRun) return 0;
         if (!g.Ready) throw new Exception("not ready to start the game (see problems above)");
         if (GameStarter.AlreadyRunning() && !force)
             throw new Exception("7 Days to Die is already running (or still starting). Close it first, or add --force.");
 
-        var r = GameStarter.StartDetached(g, ip, port, null, server?.Name, shots, loadscreen, server?.UiArgs());
+        var r = GameStarter.StartDetached(g, ip, port, null, server?.Name, shots, loadscreen, extra);
         Console.WriteLine($"Started (pid {r.Pid}), log: {r.LogPath}");
         Console.Write("Waiting for 7 Days to Die");
         await GameStarter.WaitForGame(r, 60, _ => Console.Write("."));
