@@ -14,12 +14,14 @@ internal static class Program
             switch (cmd)
             {
                 case "info": return Info();
+                case "sync": return await Sync(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")));
                 case "selftest-start": return SelfTestStart(args.Skip(1).FirstOrDefault());
                 case "list": return await List(args.Contains("--no-ping"));
                 case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"), args.Contains("--force"), args.Contains("--all-mods"));
                 default:
                     Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
+                                      "day8-launcher sync <id>          download a server's files without starting the game\n" +
                                       "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods]");
                     return cmd == "help" ? 0 : 2;
             }
@@ -52,7 +54,7 @@ internal static class Program
     private static async Task<int> Join(string target, bool dryRun, bool force, bool allMods)
     {
         if (string.IsNullOrEmpty(target)) throw new Exception("which server? use an id from 'list' or ip:port");
-        string ip; int port;
+        string ip; int port; Day8Server server = null;
         if (target.Contains(':'))
         {
             var parts = target.Split(':'); ip = parts[0]; port = int.Parse(parts[1]);
@@ -60,6 +62,7 @@ internal static class Program
         else
         {
             var s = (await ServerList.FetchAsync()).FirstOrDefault(x => x.Id == target) ?? throw new Exception($"no server with id {target}");
+            server = s;
             ip = s.Ip; port = s.Port;
             Console.WriteLine($"Joining {s.Name} ({s.Address}), resources: {string.Join(", ", s.Resources)}");
         }
@@ -68,7 +71,8 @@ internal static class Program
         if (!allMods && Day8Profile.Supported && g.GameExe != null)
         {
             var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine);
-            g = Day8Profile.Prepare(g, coreDir, null, out var active);
+            var content = server == null || dryRun ? new SyncResult() : await SyncWithConsole(server);
+            g = Day8Profile.Prepare(g, coreDir, content.ModDirs, out var active);
             Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");
         }
         var (file, cmdArgs, _) = GameStarter.Command(g, ip, port);
@@ -108,6 +112,31 @@ internal static class Program
         var r = GameStarter.StartDetached(g, "127.0.0.1", 26900);
         Console.WriteLine($"started via {r.Method}, pid {r.Pid}, log {r.LogPath}");
         return r.Pid > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> Sync(string id)
+    {
+        var s = (await ServerList.FetchAsync()).FirstOrDefault(x => x.Id == id) ?? throw new Exception($"no server with id {id}");
+        var r = await SyncWithConsole(s);
+        Console.WriteLine($"{r.Packs} pack(s): {string.Join(", ", r.ModDirs.Select(System.IO.Path.GetFileName))}");
+        return 0;
+    }
+
+    private static async Task<SyncResult> SyncWithConsole(Day8Server s)
+    {
+        if (string.IsNullOrEmpty(s.ContentUrl)) { Console.WriteLine("This server has no files to download."); return new SyncResult(); }
+        Console.WriteLine($"Checking the server's files ({ContentSync.FormatSize(s.ContentSize)})…");
+        var last = DateTime.MinValue;
+        var started = DateTime.UtcNow;
+        var r = await ContentSync.SyncAsync(s, p =>
+        {
+            if ((DateTime.UtcNow - last).TotalMilliseconds < 1000 && p.DoneFiles < p.TotalFiles) return;
+            last = DateTime.UtcNow;
+            Console.WriteLine($"  {p.DoneFiles}/{p.TotalFiles} files, {ContentSync.FormatSize(p.DoneBytes)} of {ContentSync.FormatSize(p.TotalBytes)} ({p.Fraction:P0})");
+        });
+        var secs = (DateTime.UtcNow - started).TotalSeconds;
+        Console.WriteLine(r.DownloadedBytes == 0 ? "Server files are up to date." : $"Downloaded {ContentSync.FormatSize(r.DownloadedBytes)} in {secs:0} s ({r.DownloadedBytes / 1048576.0 / Math.Max(1, secs):0.0} MB/s).");
+        return r;
     }
 
     private static string Trim(string s, int n) => string.IsNullOrEmpty(s) ? "" : s.Length <= n ? s : s.Substring(0, n - 1) + "…";

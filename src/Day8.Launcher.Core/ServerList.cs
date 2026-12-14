@@ -29,6 +29,8 @@ namespace Day8.Launcher
         [JsonPropertyName("day8Version")] public string Day8Version { get; set; }
         [JsonPropertyName("requireLauncher")] public bool RequireLauncher { get; set; }
         [JsonPropertyName("contentUrl")] public string ContentUrl { get; set; }
+        [JsonPropertyName("contentHash")] public string ContentHash { get; set; }
+        [JsonPropertyName("contentSize")] public long ContentSize { get; set; }
         [JsonPropertyName("resources")] public List<string> Resources { get; set; } = new List<string>();
 
         /// <summary>Filled by <see cref="ServerList.PingAll"/>: round trip of a Steam A2S query, null when it did not answer.</summary>
