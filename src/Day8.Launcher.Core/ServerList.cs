@@ -28,6 +28,19 @@ namespace Day8.Launcher
         [JsonPropertyName("gameVersion")] public string GameVersion { get; set; }
         [JsonPropertyName("day8Version")] public string Day8Version { get; set; }
         [JsonPropertyName("requireLauncher")] public bool RequireLauncher { get; set; }
+        /// <summary>"none" when the server switched off the game's HUD (day8_hud).</summary>
+        [JsonPropertyName("hud")] public string Hud { get; set; }
+        /// <summary>"none" when the server switched off the game's gameplay windows (day8_menus).</summary>
+        [JsonPropertyName("menus")] public string Menus { get; set; }
+
+        /// <summary>Game arguments that carry this server's UI choice to Day8Core.</summary>
+        public List<string> UiArgs()
+        {
+            var a = new List<string>();
+            if (Hud == "none") a.Add("-day8hud=none");
+            if (Menus == "none") a.Add("-day8menus=none");
+            return a;
+        }
         [JsonPropertyName("contentUrl")] public string ContentUrl { get; set; }
         [JsonPropertyName("contentHash")] public string ContentHash { get; set; }
         [JsonPropertyName("contentSize")] public long ContentSize { get; set; }
