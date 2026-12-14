@@ -30,19 +30,21 @@ namespace Day8.Launcher
     /// </summary>
     public static class GameStarter
     {
-        public static List<string> GameArguments(string ip, int port, string userDataFolder = null)
+        /// <summary>
+        /// Start arguments. -skipintro is the game's own switch to skip the TFP splash scene. With a server,
+        /// -day8join/-day8name put Day8Core's client boot in charge: no menu, no news, straight to the server,
+        /// automatic spawn, Day8 loading screen. Without a server the game just starts to its menu, faster.
+        /// </summary>
+        public static List<string> GameArguments(string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
         {
-            // -ConnectToServerIP/Port only pre-fill the game's "Connect to IP" field. What actually joins is the
-            // game's invite system: -SessionInvite=STM<ip>:<port> (STM = Steam listener) is taken up by
-            // InviteManager as soon as the main menu is open. Day8 servers always run mods, so allow joining them.
-            var a = new List<string> { "-SkipNewsScreen=true" };
+            var a = new List<string> { "-skipintro", "-SkipNewsScreen=true" };
             if (!string.IsNullOrEmpty(ip) && port > 0)
             {
-                a.Add($"-SessionInvite=STM{ip}:{port}");
+                a.Add($"-day8join={ip}:{port}");
+                if (!string.IsNullOrEmpty(serverName)) a.Add($"-day8name={serverName.Replace("\"", "'")}");
                 a.Add("-AllowJoinConfigModded=true");
-                a.Add($"-ConnectToServerIP={ip}");
-                a.Add($"-ConnectToServerPort={port}");
             }
+            if (screenshots) a.Add("-day8shots");
             if (!string.IsNullOrEmpty(userDataFolder)) a.Add($"-UserDataFolder={userDataFolder}");
             return a;
         }
@@ -56,7 +58,7 @@ namespace Day8.Launcher
         }
 
         /// <summary>The command that runs the game (without the detaching wrapper), for display and tests.</summary>
-        public static (string file, List<string> args, Dictionary<string, string> env) Command(GameInstall g, string ip, int port, string userDataFolder = null)
+        public static (string file, List<string> args, Dictionary<string, string> env) Command(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
         {
             if (g.GameExe == null) throw new InvalidOperationException("7 Days to Die was not found");
             var env = new Dictionary<string, string> { ["SteamAppId"] = SteamLocator.AppId, ["SteamGameId"] = SteamLocator.AppId };
@@ -71,7 +73,7 @@ namespace Day8.Launcher
                 env["STEAM_COMPAT_DATA_PATH"] = g.CompatDataPath;
                 env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = g.SteamRoot;
             }
-            args.AddRange(GameArguments(ip, port, userDataFolder));
+            args.AddRange(GameArguments(ip, port, userDataFolder, serverName, screenshots));
             return (file, args, env);
         }
 
@@ -79,9 +81,9 @@ namespace Day8.Launcher
             string.Join(" ", new[] { file }.Concat(args).Select(s => s.Contains(' ') ? $"\"{s}\"" : s));
 
         /// <summary>Starts the game detached and returns at once (use <see cref="WaitForGame"/> to check it came up).</summary>
-        public static StartResult StartDetached(GameInstall g, string ip, int port, string userDataFolder = null)
+        public static StartResult StartDetached(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
         {
-            var (file, args, env) = Command(g, ip, port, userDataFolder);
+            var (file, args, env) = Command(g, ip, port, userDataFolder, serverName, screenshots);
             Directory.CreateDirectory(LogDir());
             var log = Path.Combine(LogDir(), "game-start.log");
             var r = new StartResult { LogPath = log, Command = Describe(file, args) };

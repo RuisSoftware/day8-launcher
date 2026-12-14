@@ -102,14 +102,15 @@ internal static class Program
             g = Day8Profile.Prepare(g, coreDir, content.ModDirs, out var active);
             Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");
         }
-        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port);
+        var shots = Environment.GetCommandLineArgs().Contains("--shots");
+        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
         if (dryRun) return 0;
         if (!g.Ready) throw new Exception("not ready to start the game (see problems above)");
         if (GameStarter.AlreadyRunning() && !force)
             throw new Exception("7 Days to Die is already running (or still starting). Close it first, or add --force.");
 
-        var r = GameStarter.StartDetached(g, ip, port);
+        var r = GameStarter.StartDetached(g, ip, port, null, server?.Name, shots);
         Console.WriteLine($"Started (pid {r.Pid}), log: {r.LogPath}");
         Console.Write("Waiting for 7 Days to Die");
         await GameStarter.WaitForGame(r, 60, _ => Console.Write("."));

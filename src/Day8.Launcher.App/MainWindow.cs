@@ -508,7 +508,7 @@ namespace Day8.Launcher.App
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
-                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port));
+                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
                 if (r.GameRunning)
                     SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");
