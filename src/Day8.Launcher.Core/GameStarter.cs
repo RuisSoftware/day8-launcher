@@ -37,6 +37,13 @@ namespace Day8.Launcher
         /// </summary>
         public static List<string> GameArguments(string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false, string loadscreenDir = null)
         {
+            if (Environment.GetEnvironmentVariable("DAY8_VANILLA_FLOW") == "1")
+            {
+                // Comparison runs only: the game's own flow (splash, menu, invite join, spawn dialog); Day8Core just measures.
+                var v = new List<string> { "-day8measure" };
+                if (!string.IsNullOrEmpty(ip) && port > 0) v.Add($"-SessionInvite=STM{ip}:{port}");
+                return v;
+            }
             var a = new List<string> { "-skipintro", "-SkipNewsScreen=true" };
             if (!string.IsNullOrEmpty(ip) && port > 0)
             {
