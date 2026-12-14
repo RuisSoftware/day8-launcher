@@ -69,7 +69,7 @@ internal static class Program
                                       "day8-launcher switch <branch>    switch 7 Days to Die to a Steam branch (closes Steam)  [--yes]\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
                                       "day8-launcher sync <id>          download a server's files without starting the game\n" +
-                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods]");
+                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods] [--verify]");
                     return cmd == "help" ? 0 : 2;
             }
         }
@@ -136,6 +136,7 @@ internal static class Program
         if (Environment.GetCommandLineArgs().Contains("--vanilla")) Environment.SetEnvironmentVariable("DAY8_VANILLA_FLOW", "1");
         var loadscreen = GameStarter.FindLoadscreen(content.ResourceDirs);
         var extra = (server?.UiArgs() ?? new List<string>()).Concat(content.GameArgs()).ToList();
+        if (Environment.GetCommandLineArgs().Contains("--verify")) extra.Add("-day8verify"); // Day8Core checks icons, localization and assets of content resources after spawning
         var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen, extra);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
         if (dryRun) return 0;
