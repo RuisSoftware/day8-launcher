@@ -25,6 +25,9 @@ internal static class Program
             {
                 case "info": return Info();
                 case "update": return await Update();
+                case "check": return await CheckVersion(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.SkipWhile(a => a != "--as").Skip(1).FirstOrDefault());
+                case "switch": return await Switch(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--yes"));
+                case "selftest-acf": return SelfTestAcf(args.Skip(1).FirstOrDefault(), args.Skip(2).FirstOrDefault());
                 case "version": Console.WriteLine($"day8-launcher {SelfUpdate.CurrentVersion()}"); return 0;
                 case "sync": return await Sync(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")));
                 case "selftest-start": return SelfTestStart(args.Skip(1).FirstOrDefault());
@@ -33,6 +36,8 @@ internal static class Program
                 default:
                     Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
                                       "day8-launcher update             install the newest launcher\n" +
+                                      "day8-launcher check <id>         compare your game version with a server's\n" +
+                                      "day8-launcher switch <branch>    switch 7 Days to Die to a Steam branch (closes Steam)  [--yes]\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
                                       "day8-launcher sync <id>          download a server's files without starting the game\n" +
                                       "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods]");
@@ -81,6 +86,15 @@ internal static class Program
         }
         var g = SteamLocator.Find();
         foreach (var p in g.Problems) Console.WriteLine("problem: " + p);
+        if (server != null)
+        {
+            var vc = GameVersion.Check(g, server.GameVersion);
+            if (vc.Known && !vc.Match)
+            {
+                Console.WriteLine($"{vc.Message}\nRun: day8-launcher switch {vc.Needed.Name} --yes   (or add --force to try anyway)");
+                if (!force && !dryRun) return 3;
+            }
+        }
         if (!allMods && Day8Profile.Supported && g.GameExe != null)
         {
             var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine, server?.Day8Version);
@@ -125,6 +139,48 @@ internal static class Program
         var r = GameStarter.StartDetached(g, "127.0.0.1", 26900);
         Console.WriteLine($"started via {r.Method}, pid {r.Pid}, log {r.LogPath}");
         return r.Pid > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> CheckVersion(string id, string pretendServerVersion)
+    {
+        var g = SteamLocator.Find();
+        string serverVersion = pretendServerVersion;
+        if (serverVersion == null)
+        {
+            var s = (await ServerList.FetchAsync()).FirstOrDefault(x => x.Id == id) ?? throw new Exception($"no server with id {id}");
+            serverVersion = s.GameVersion;
+        }
+        var c = GameVersion.Check(g, serverVersion);
+        Console.WriteLine($"Your game:  {c.LocalVersion} (build {c.LocalBuild}, Steam branch '{c.LocalBranch}')");
+        Console.WriteLine($"Server:     {serverVersion}");
+        if (!c.Known) Console.WriteLine("Result:     " + c.Message);
+        else if (c.Match) Console.WriteLine("Result:     same version, you can join.");
+        else Console.WriteLine($"Result:     {c.Message}\n            Fix: day8-launcher switch {c.Needed.Name} --yes   (closes Steam, switches the game, Steam downloads it)");
+        return c.Match ? 0 : 3;
+    }
+
+    private static async Task<int> Switch(string branchName, bool yes)
+    {
+        var g = SteamLocator.Find();
+        var b = GameVersion.Branches(g.SteamRoot).FirstOrDefault(x => x.Name == branchName) ?? throw new Exception($"Steam has no branch '{branchName}' for 7 Days to Die");
+        Console.WriteLine($"Switch 7 Days to Die to '{b.Name}' ({b.Description}, build {b.BuildId}). Steam will close and restart, then download the game files.");
+        if (!yes) { Console.WriteLine("Add --yes to do it."); return 2; }
+        var err = await GameVersion.SwitchAsync(g, b, (t, f) => Console.WriteLine(f > 0 ? $"{t} ({f:P0})" : t));
+        if (err == null) return 0;
+        Console.WriteLine($"Automatic switch failed: {err}\nDo it in Steam: right-click 7 Days to Die → Properties → Betas → choose '{b.Name}'.");
+        GameVersion.OpenSteamGamePage(g);
+        return 1;
+    }
+
+    /// <summary>Developer check of the app-manifest edit on a copy: selftest-acf <copy of appmanifest_251570.acf> <branch></summary>
+    private static int SelfTestAcf(string file, string branch)
+    {
+        var text = System.IO.File.ReadAllText(file);
+        var edited = GameVersion.SetBetaKey(text, branch);
+        System.IO.File.WriteAllText(file, edited);
+        var st = VdfNode.Parse(edited).Child("AppState");
+        Console.WriteLine($"BetaKey now: '{st?.Child("UserConfig")?.Get("BetaKey") ?? "(none = public)"}', language kept: '{st?.Child("UserConfig")?.Get("language")}', keys at top: {st?.Values.Count}");
+        return 0;
     }
 
     private static async Task<int> Update()
