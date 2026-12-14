@@ -40,8 +40,10 @@ namespace Day8.Launcher.App
         private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
         private readonly StackPanel _details = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0) };
         private readonly ContentControl _playSlot = new ContentControl();
+        private TextBlock _filesText = new TextBlock();
+        private ProgressBar _filesBar = new ProgressBar();
         private readonly TextBox _direct = new TextBox { Watermark = "IP:port, e.g. 167.235.2.87:26900", Width = 260 };
-        private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Muted };
+        private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520, Foreground = Muted };
         private readonly ProgressBar _progress = new ProgressBar { IsIndeterminate = true, Width = 140, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _startAnyway = new Button { Content = "Start anyway", IsVisible = false };
         private readonly ContentControl _main = new ContentControl();
@@ -75,7 +77,7 @@ namespace Day8.Launcher.App
 
             _search.TextChanged += (_, __) => FillList();
             _list.SelectionChanged += (_, __) => { _selected = _list.SelectedItem as Day8Server; ShowDetails(); };
-            _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true); };
+            _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true, server: _selected?.Address == _pendingAfterWarning ? _selected : null); };
             Opened += async (_, __) => await Refresh();
             if (!IsVisible) Dispatcher.UIThread.Post(async () => await Refresh());
             ShowDetails();
@@ -212,33 +214,42 @@ namespace Day8.Launcher.App
             _details.Children.Add(facts);
 
             if (s.Tags?.Count > 0) _details.Children.Add(Chips(s.Tags, Line));
+            var filesIndex = _details.Children.Count;
             _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
             _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a211d")) : new TextBlock { Text = "none listed", Foreground = Muted });
 
             var own = Day8Profile.PlayerMods(_game).Where(m => !Day8Profile.AlwaysFromGame.Contains(m)).ToList();
             var modsText = !_settings.Day8ModsOnly || !Day8Profile.Supported
                 ? $"All mods in your game folder load ({own.Count + 1}).{(Day8Profile.Supported ? "" : " The Day8-only profile comes to Windows later.")}"
-                : $"Day8 mods only: 0_TFP_Harmony, Day8Core{(own.Count > 0 ? $". Your {own.Count} own mod(s) stay off for this server and are not changed." : ".")}";
+                : $"Day8 mods only: 0_TFP_Harmony, Day8Core{(string.IsNullOrEmpty(s.ContentUrl) ? "" : " + this server's mods")}{(own.Count > 0 ? $". Your {own.Count} own mod(s) stay off for this server and are not changed." : ".")}";
             _details.Children.Add(new TextBlock { Text = "MODS", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
             _details.Children.Add(new TextBlock { Text = modsText, TextWrapping = TextWrapping.Wrap, Foreground = Fg, FontSize = 12 });
 
-            // Content sync lives here (T2.4): download progress for the server's resources.
+            // Server files (T2.4): what this server needs, downloaded before the game starts.
+            // New controls each time: a control can only sit in one panel.
+            _filesText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Muted, FontSize = 12 };
+            _filesBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsVisible = false };
+            var cached = File.Exists(Path.Combine(ContentSync.ServerDir(s.Id ?? s.Address), "manifest.json"));
+            _filesText.Text = string.IsNullOrEmpty(s.ContentUrl)
+                ? "This server needs no extra downloads."
+                : $"This server uses mods and files ({ContentSync.FormatSize(s.ContentSize)}). " +
+                  (cached ? "Checked again when you press Play; only changes are downloaded." : "They are downloaded when you press Play (first time only), into a cache shared by all servers.");
+            _filesBar.IsVisible = false;
             var content = new Border
             {
                 Background = Brush.Parse("#191613"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12),
                 Child = new StackPanel
                 {
-                    Spacing = 4,
+                    Spacing = 6,
                     Children =
                     {
                         new TextBlock { Text = "Server files", FontWeight = FontWeight.SemiBold, Foreground = Fg },
-                        new TextBlock { Text = string.IsNullOrEmpty(s.ContentUrl)
-                            ? "This server needs no extra downloads. Automatic downloads of server resources come in a next launcher version."
-                            : "This server offers resource downloads. Automatic downloading comes in a next launcher version.", TextWrapping = TextWrapping.Wrap, Foreground = Muted, FontSize = 12 },
+                        _filesText,
+                        _filesBar,
                     },
                 },
             };
-            _details.Children.Add(content);
+            _details.Children.Insert(filesIndex, content);
 
             var play = new Button
             {
@@ -246,7 +257,7 @@ namespace Day8.Launcher.App
                 FontSize = 20, FontWeight = FontWeight.Bold, Padding = new Thickness(0, 14), Background = Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
                 IsEnabled = !_busy,
             };
-            play.Click += async (_, __) => await Launch(s.Address, false);
+            play.Click += async (_, __) => await Launch(s.Address, false, s);
             _playButtons.Add(play);
             _playSlot.Content = play;
         }
@@ -383,7 +394,7 @@ namespace Day8.Launcher.App
 
         // ---------------------------------------------------------------- launching
 
-        private async Task Launch(string address, bool force)
+        private async Task Launch(string address, bool force, Day8Server server = null)
         {
             if (_busy) return;
             string ip = null; int port = 0;
@@ -416,7 +427,28 @@ namespace Day8.Launcher.App
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
                     var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)));
-                    start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, null, out _));
+                    var modDirs = new List<string>();
+                    if (server != null && !string.IsNullOrEmpty(server.ContentUrl))
+                    {
+                        _filesBar.IsVisible = true; _filesBar.Value = 0;
+                        _filesText.Text = "Checking the server's files…";
+                        SetStatus("Checking the server's files…", busyIndicator: true);
+                        var lastUi = DateTime.MinValue;
+                        var sync = await ContentSync.SyncAsync(server, p =>
+                        {
+                            if ((DateTime.UtcNow - lastUi).TotalMilliseconds < 200 && p.DoneFiles < p.TotalFiles) return;
+                            lastUi = DateTime.UtcNow;
+                            var text = p.DownloadBytes == 0 ? "Checking the server's files…"
+                                : $"Downloading server files: {ContentSync.FormatSize(p.DoneBytes)} of {ContentSync.FormatSize(p.TotalBytes)} ({p.DoneFiles}/{p.TotalFiles} files)";
+                            var frac = p.Fraction;
+                            Dispatcher.UIThread.Post(() => { _filesBar.Value = frac; _filesText.Text = text; SetStatus(text, busyIndicator: true); });
+                        });
+                        modDirs = sync.ModDirs;
+                        _filesBar.Value = 1;
+                        _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +
+                                          (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
+                    }
+                    start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
                 var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
@@ -438,6 +470,7 @@ namespace Day8.Launcher.App
         private void SetStatus(string text, bool busyIndicator = false, bool warn = false)
         {
             _status.Text = text;
+            ToolTip.SetTip(_status, text);
             _status.Foreground = warn ? Warn : Muted;
             _progress.IsVisible = busyIndicator;
             if (!warn) _startAnyway.IsVisible = false;
