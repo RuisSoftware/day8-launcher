@@ -91,8 +91,19 @@ namespace Day8.Launcher.App
         private Control BuildTopBar()
         {
             var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            brand.Children.Add(new TextBlock { Text = "Day", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Fg });
-            brand.Children.Add(new TextBlock { Text = "8", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Accent });
+            Control wordmark = null;
+            try
+            {
+                using var ws = typeof(MainWindow).Assembly.GetManifestResourceStream("day8-wordmark.png");
+                if (ws != null) wordmark = new Image { Source = new Avalonia.Media.Imaging.Bitmap(ws), Height = 44, Stretch = Stretch.Uniform };
+            }
+            catch { }
+            if (wordmark != null) brand.Children.Add(wordmark);
+            else
+            {
+                brand.Children.Add(new TextBlock { Text = "Day", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Fg });
+                brand.Children.Add(new TextBlock { Text = "8", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Accent });
+            }
             brand.Children.Add(new TextBlock { Text = "  Launcher", FontSize = 16, Foreground = Muted, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) });
 
             var refresh = new Button { Content = "Refresh" };
