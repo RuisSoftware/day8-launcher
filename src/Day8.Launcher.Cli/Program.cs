@@ -9,6 +9,33 @@ internal static class Program
     private static async Task<int> Main(string[] args)
     {
         if (Elevation.HandleElevatedAction(args) is int code) return code;  // single action with admin rights
+        var rc = await Run(args);
+        if (OwnConsoleWindow())
+        {
+            // Started by double-clicking in Explorer: the window would close before anyone can read it.
+            if (args.Length == 0)
+                Console.WriteLine("\nThis is the command-line version of the Day8 Launcher, for scripts and servers.\n" +
+                                  "Looking for the normal launcher with a window? Install it from PowerShell:\n" +
+                                  "  irm https://day8.steelhullstudio.nl/win/ | iex\n" +
+                                  "or see https://day8.steelhullstudio.nl/launcher/");
+            Console.Write("\nPress Enter to close.");
+            try { Console.ReadLine(); } catch { }
+        }
+        return rc;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList(uint[] list, uint count);
+
+    /// <summary>Windows: true when this console window was opened just for us (double-click), not by a terminal.</summary>
+    private static bool OwnConsoleWindow()
+    {
+        if (!GameInstall.IsWindows) return false;
+        try { return GetConsoleProcessList(new uint[4], 4) <= 1; } catch { return false; }
+    }
+
+    private static async Task<int> Run(string[] args)
+    {
         SelfUpdate.CleanupOld();
         if (args.Length > 0 && args[0] is "list" or "join")
         {

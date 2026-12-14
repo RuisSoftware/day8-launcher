@@ -5,6 +5,7 @@
 # A file fetched by PowerShell carries no "downloaded from the internet" mark, so SmartScreen does
 # not stop the launcher. Smart App Control (Windows 11) checks every program; see the end.
 & {
+  try {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -52,6 +53,7 @@
         Write-Host '  Open Windows Security > Virus & threat protection > Protection history,'
         Write-Host '  choose the Day8Launcher entry and pick Restore, then run this installer again.'
         Write-Host '  Day8 is new and not signed yet, which is why Windows does not know it.'
+        Read-Host '  Press Enter to close'
         return
     }
     Write-Host "  Installed to $exe" -ForegroundColor Green
@@ -70,4 +72,11 @@
     Write-Host ''
     Write-Host '  Starting the Day8 Launcher...'
     Start-Process -FilePath $exe -WorkingDirectory $dir
+  } catch {
+    Write-Host ''
+    Write-Host "  The Day8 installer stopped: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host '  Help: https://day8.steelhullstudio.nl/launcher/'
+    Write-Host ''
+    Read-Host '  Press Enter to close'
+  }
 }
