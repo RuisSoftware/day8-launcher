@@ -529,7 +529,7 @@ namespace Day8.Launcher.App
                             Dispatcher.UIThread.Post(() => { _filesBar.Value = frac; _filesText.Text = text; SetStatus(text, busyIndicator: true); });
                         });
                         modDirs = sync.ModDirs;
-                        loadscreen = GameStarter.FindLoadscreen(sync.ResourceDirs);
+                        loadscreen = sync.Loadscreen ?? GameStarter.FindLoadscreen(sync.ResourceDirs);
                         extraArgs.AddRange(sync.GameArgs());
                         _filesBar.Value = 1;
                         _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +

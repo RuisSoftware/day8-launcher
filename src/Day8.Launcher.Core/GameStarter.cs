@@ -51,7 +51,7 @@ namespace Day8.Launcher
                 if (!string.IsNullOrEmpty(serverName)) a.Add($"-day8name={serverName.Replace("\"", "'")}");
                 a.Add("-AllowJoinConfigModded=true");
             }
-            if (!string.IsNullOrEmpty(loadscreenDir)) a.Add($"-day8loadscreen={GamePath(loadscreenDir)}");
+            if (!string.IsNullOrEmpty(loadscreenDir)) a.Add($"-day8loadscreen={(loadscreenDir == "off" ? "off" : GamePath(loadscreenDir))}");
             if (screenshots) a.Add("-day8shots");
             if (!string.IsNullOrEmpty(userDataFolder)) a.Add($"-UserDataFolder={userDataFolder}");
             if (extra != null) a.AddRange(extra);

@@ -25,6 +25,10 @@ namespace Day8.Launcher
         [JsonPropertyName("kind")] public string Kind { get; set; }
         /// <summary>A content resource: game content Day8Core registers with the game (Day8Core 0.6+).</summary>
         [JsonPropertyName("content")] public bool Content { get; set; }
+        /// <summary>UI pages from the resource's resource.lua (Day8Core 0.7.2+).</summary>
+        [JsonPropertyName("loadscreen")] public string Loadscreen { get; set; }
+        [JsonPropertyName("loadscreenDefault")] public string LoadscreenDefault { get; set; }
+        [JsonPropertyName("pausemenu")] public string PauseMenu { get; set; }
         [JsonPropertyName("size")] public long Size { get; set; }
         [JsonPropertyName("files")] public List<ContentFileInfo> Files { get; set; } = new List<ContentFileInfo>();
     }
@@ -52,10 +56,19 @@ namespace Day8.Launcher
         /// <summary>Folder with the content resources and content-order.txt (null when the server has none).</summary>
         public string ContentDir;
         public List<string> ContentResources = new List<string>();
+        /// <summary>The server's loading screen page (full path), "off", or null for the Day8 default.</summary>
+        public string Loadscreen;
+        /// <summary>The server's pause menu page (full path) or null.</summary>
+        public string PauseMenu;
 
         /// <summary>The game argument that hands the content resources to Day8Core.</summary>
-        public List<string> GameArgs() =>
-            ContentDir == null ? new List<string>() : new List<string> { "-day8content=" + GameStarter.GamePath(ContentDir) };
+        public List<string> GameArgs()
+        {
+            var a = new List<string>();
+            if (ContentDir != null) a.Add("-day8content=" + GameStarter.GamePath(ContentDir));
+            if (PauseMenu != null) a.Add("-day8pausemenu=" + GameStarter.GamePath(PauseMenu));
+            return a;
+        }
     }
 
     /// <summary>
@@ -177,6 +190,17 @@ namespace Day8.Launcher
                 File.WriteAllLines(Path.Combine(resDir, "content-order.txt"), content);
                 result.ContentDir = resDir;
                 result.ContentResources = content;
+            }
+            // UI pages: the first resource that declares a loading screen (or switches the default off) wins, like FiveM.
+            foreach (var p in manifest.Packs.Where(p => p.Kind == "resource"))
+            {
+                var dir = Path.Combine(packsDir, "resources", p.Name);
+                if (result.Loadscreen == null && !string.IsNullOrEmpty(p.Loadscreen) && File.Exists(Path.Combine(dir, p.Loadscreen)))
+                    result.Loadscreen = Path.Combine(dir, p.Loadscreen.Replace('/', Path.DirectorySeparatorChar));
+                else if (result.Loadscreen == null && p.LoadscreenDefault == "off")
+                    result.Loadscreen = "off";
+                if (result.PauseMenu == null && !string.IsNullOrEmpty(p.PauseMenu) && File.Exists(Path.Combine(dir, p.PauseMenu)))
+                    result.PauseMenu = Path.Combine(dir, p.PauseMenu.Replace('/', Path.DirectorySeparatorChar));
             }
             File.WriteAllBytes(Path.Combine(serverDir, "manifest.json"), raw);
             result.TotalBytes = prog.TotalBytes;

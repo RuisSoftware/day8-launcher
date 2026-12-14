@@ -134,7 +134,7 @@ internal static class Program
         }
         var shots = Environment.GetCommandLineArgs().Contains("--shots");
         if (Environment.GetCommandLineArgs().Contains("--vanilla")) Environment.SetEnvironmentVariable("DAY8_VANILLA_FLOW", "1");
-        var loadscreen = GameStarter.FindLoadscreen(content.ResourceDirs);
+        var loadscreen = content.Loadscreen ?? GameStarter.FindLoadscreen(content.ResourceDirs);
         var extra = (server?.UiArgs() ?? new List<string>()).Concat(content.GameArgs()).ToList();
         if (Environment.GetCommandLineArgs().Contains("--verify")) extra.Add("-day8verify"); // Day8Core checks icons, localization and assets of content resources after spawning
         var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen, extra);
