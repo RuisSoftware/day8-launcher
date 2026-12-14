@@ -65,7 +65,33 @@ namespace Day8.Launcher
         public static string ServerDir(string serverId) => Path.Combine(Day8Profile.DataDir(), "servers", Safe(serverId));
         public static string CachePath(string sha) => Path.Combine(CacheDir(), sha.Substring(0, 2), sha);
 
+        /// <summary>The server's files changed while we were reading them (it rebuilt its file list).</summary>
+        public sealed class StaleContentException : Exception { public StaleContentException(string m) : base(m) { } }
+
+        /// <summary>
+        /// Syncs a server's files. When the server changes its files halfway (a mod update), this starts over
+        /// with the new file list by itself instead of failing: up to three more rounds, waiting for the
+        /// server list to report the new list.
+        /// </summary>
         public static async Task<SyncResult> SyncAsync(Day8Server server, Action<SyncProgress> progress = null, CancellationToken ct = default)
+        {
+            for (int round = 1; ; round++)
+            {
+                try { return await SyncOnce(server, progress, ct).ConfigureAwait(false); }
+                catch (StaleContentException) when (round < 4 && !ct.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(round == 1 ? 3 : 15), ct).ConfigureAwait(false);
+                    try
+                    {
+                        var fresh = (await ServerList.FetchAsync(ct: ct).ConfigureAwait(false)).FirstOrDefault(s => s.Id == server.Id);
+                        if (fresh != null) { server.ContentHash = fresh.ContentHash; server.ContentUrl = fresh.ContentUrl ?? server.ContentUrl; }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static async Task<SyncResult> SyncOnce(Day8Server server, Action<SyncProgress> progress, CancellationToken ct)
         {
             var result = new SyncResult();
             if (string.IsNullOrEmpty(server.ContentUrl)) return result;
@@ -74,7 +100,7 @@ namespace Day8.Launcher
             var raw = await Http.GetByteArrayAsync(baseUrl + "manifest.json", ct).ConfigureAwait(false);
             var hash = Convert.ToHexString(SHA256.HashData(raw)).ToLowerInvariant();
             if (!string.IsNullOrEmpty(server.ContentHash) && hash != server.ContentHash)
-                throw new Exception("the server's file list does not match what the Day8 server list reports (it may have just changed: refresh and try again)");
+                throw new StaleContentException("the server's file list does not match what the Day8 server list reports (it just changed); refresh and try again");
             var manifest = JsonSerializer.Deserialize<ContentManifestInfo>(raw) ?? new ContentManifestInfo();
 
             foreach (var p in manifest.Packs)
@@ -151,6 +177,9 @@ namespace Day8.Launcher
                 {
                     using (var resp = await Http.GetAsync(baseUrl + "files/" + sha, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
+                        var code = (int)resp.StatusCode;
+                        if (code == 404 || code == 409 || code == 410)
+                            throw new StaleContentException($"{f.Path} is no longer on the server (its files changed); try again");
                         resp.EnsureSuccessStatusCode();
                         using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                         using var dst = File.Create(part);
@@ -169,7 +198,7 @@ namespace Day8.Launcher
                     File.Move(part, target, true);
                     return;
                 }
-                catch (Exception) when (attempt < 3 && !ct.IsCancellationRequested)
+                catch (Exception e) when (attempt < 3 && !ct.IsCancellationRequested && e is not StaleContentException)
                 {
                     onBytes(-counted);
                     try { File.Delete(part); } catch { }
