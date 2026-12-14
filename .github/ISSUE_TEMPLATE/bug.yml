@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in Day8 does not work as it should
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! One problem per issue, please. Search the open issues first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What went wrong, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the Day8 Launcher
+        2. Join server ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Day8 Launcher and Day8Core versions (the launcher shows both), and the server if it matters.
+      placeholder: Launcher 0.3.7, Day8Core 0.5.3, server "Day8 Friends"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (Steam/Proton)
+        - Server (dedicated)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Launcher: %LOCALAPPDATA%\Day8\logs\launcher.log (Windows) or ~/.local/share/day8/logs/ (Linux).
+        Game: the [Day8] lines of the game's output log. Server: the [Day8Core] lines of the server log.
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Day8 forum
+    url: https://day8.steelhullstudio.nl/forum/
+    about: Questions, help with your server, and talk with other players and modders.
+  - name: Day8 documentation and Lua API
+    url: https://day8.steelhullstudio.nl/docs/
+    about: How Day8 works and how to write resources.

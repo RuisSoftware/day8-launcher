@@ -1,0 +1,23 @@
+name: Feature request
+description: An idea or improvement for Day8
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The goal or the problem, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Day8 help?
+      description: The feature you have in mind. For Lua API ideas, a short example of how a resource would use it helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Links, screenshots, how FiveM or another platform does it.
