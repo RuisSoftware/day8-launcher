@@ -44,7 +44,7 @@ namespace Day8.Launcher.App
         private readonly ContentControl _playSlot = new ContentControl();
         private TextBlock _filesText = new TextBlock();
         private ProgressBar _filesBar = new ProgressBar();
-        private readonly TextBox _direct = new TextBox { Watermark = "IP:port, e.g. 167.235.2.87:26900", Width = 260 };
+        private readonly TextBox _direct = new TextBox { Watermark = "IP:port, e.g. 203.0.113.10:26900", Width = 260 };
         private readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520, Foreground = Muted };
         private readonly ProgressBar _progress = new ProgressBar { IsIndeterminate = true, Width = 140, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _startAnyway = new Button { Content = "Start anyway", IsVisible = false };
@@ -476,7 +476,7 @@ namespace Day8.Launcher.App
             {
                 var parts = address.Split(':');
                 if (parts.Length != 2 || !int.TryParse(parts[1], out port) || port < 1 || port > 65535 || parts[0].Length == 0)
-                { SetStatus("Use IP:port, for example 167.235.2.87:26900", warn: true); return; }
+                { SetStatus("Use IP:port, for example 203.0.113.10:26900", warn: true); return; }
                 ip = parts[0];
             }
             _game = await Task.Run(() => _settings.Detect());

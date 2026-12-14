@@ -9,22 +9,20 @@ What it does:
 
 It runs on Windows and on Linux (through Proton).
 
-## Status
-| Part | State |
-|---|---|
-| `Day8.Launcher.Core`: find Steam, 7 Days to Die and Proton; server list; Steam A2S ping/players; start + connect | works (0.1) |
-| `day8-launcher` CLI (`info`, `list`, `join`) | works |
-| **Window app `Day8Launcher` (Avalonia)**: server browser, details, Play, direct connect, play without server, settings | works (0.2) |
-| Detached start (systemd-run --user on Linux, setsid fallback; Windows direct) + auto-join via `-SessionInvite` | works; auto-join to be confirmed in-game |
-| Content sync (server mods, SHA-256 cache, per-server folder) | next |
-| Steam sign-in + join tokens | after Day8Core client mode |
-
 ![Day8 Launcher](docs/screenshot-servers.png)
 
 ## Install
-- Linux: `curl -fsSL https://day8.steelhullstudio.nl/downloads/launcher/install.sh | bash` (app menu entry "Day8 Launcher")
-- Windows: `Day8Launcher-win-x64.exe` from https://day8.steelhullstudio.nl/launcher/
-- Build yourself: `scripts/build.sh` (single files in `dist/`, no .NET needed to run them)
+- **Windows:** in Terminal (right-click Start), run `irm https://day8.steelhullstudio.nl/win/ | iex`.
+  It installs to `%LOCALAPPDATA%\Day8\Launcher` with Start menu and desktop shortcuts. No administrator rights needed.
+- **Linux:** run `curl -fsSL https://day8.steelhullstudio.nl/downloads/launcher/install.sh | bash`.
+  It installs to `~/.local/share/day8/launcher` with app menu and desktop shortcuts.
+- **Releases:** the files are on the [GitHub releases](../../releases) page and at https://day8.steelhullstudio.nl/launcher/.
+  The launcher updates itself after that.
+
+## Build
+- `scripts/build.sh` builds self-contained single files for Windows and Linux into `dist/`. Players need no .NET to run them.
+- The `.github/workflows/build.yml` workflow builds every push.
+- A `vX.Y.Z` tag publishes a release. The Windows files are signed through SignPath; see [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## Try it from source
 ```
@@ -35,10 +33,15 @@ dotnet run --project src/Day8.Launcher.Cli -- join <server id>
 `join` starts the game and connects. Steam must be running. Add `--dry-run` to only print the command.
 
 ## How it starts the game
-- **Windows:** runs `7DaysToDie.exe` from the Steam game folder. That path skips EAC; the game uses Steam through its `steam_appid.txt`.
+- **Day8 profile:** a shadow game folder in the Day8 data folder. It links to the real install and has its own `Mods` folder, holding 0_TFP_Harmony, Day8Core and the server's mods. Your own mods and the real install are never touched. On Linux these are symbolic links; on Windows they are directory junctions, which need no administrator rights.
+- **Windows:** runs `7DaysToDie.exe`, which skips EAC; `SteamAppId` ties it to Steam.
 - **Linux:** `proton run 7DaysToDie.exe`, with the Proton version Steam uses for app 251570 (from `config.vdf`), plus `STEAM_COMPAT_DATA_PATH` / `STEAM_COMPAT_CLIENT_INSTALL_PATH`.
 - **Detached:** on Linux the start is a transient systemd user unit (`day8-7dtd-<time>`), or setsid if systemd is missing. The game keeps running when the launcher closes. Output goes to `~/.local/share/day8/logs/game-start.log`.
-- **Arguments:** `-SessionInvite=STM<ip>:<port>` makes the game join from the main menu (the game's own invite system; `-ConnectToServerIP/Port` only pre-fill the IP field). Also `-SkipNewsScreen=true` and `-AllowJoinConfigModded=true`. With content sync also `-UserDataFolder=<per-server folder>`.
+- **Arguments:** `-day8join=<ip>:<port>` makes Day8Core connect as soon as the game is ready, which skips the main menu and the spawn dialog. Also `-skipintro`, `-SkipNewsScreen=true` and `-AllowJoinConfigModded=true`, and `-day8loadscreen=<folder>` when the server has a loading screen theme.
 - **Off-screen screenshot** (for docs): `Day8Launcher --screenshot out.png [--settings]`.
 
 **Ownership:** the launcher only accepts a Steam install (a Steam app manifest must exist). The real check happens on the Day8 server: it runs the game's own Steam ticket check, with Family Sharing denied by default. See day8-core `docs/ARCHITECTURE.md` §7.6.
+
+## License
+MIT, see [LICENSE](LICENSE). Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+7 Days to Die is a trademark of The Fun Pimps; Day8 is not affiliated with The Fun Pimps or Valve.
