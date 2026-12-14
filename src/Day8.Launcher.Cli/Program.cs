@@ -64,7 +64,7 @@ internal static class Program
                 case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"), args.Contains("--force"), args.Contains("--all-mods"));
                 default:
                     Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
-                                      "day8-launcher update             install the newest launcher\n" +
+                                      "day8-launcher update             install the newest launcher  [--channel stable|development]\n" +
                                       "day8-launcher check <id>         compare your game version with a server's\n" +
                                       "day8-launcher switch <branch>    switch 7 Days to Die to a Steam branch (closes Steam)  [--yes]\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
@@ -220,6 +220,14 @@ internal static class Program
 
     private static async Task<int> Update()
     {
+        // update --channel development|stable: switch the channel (remembered in the launcher settings)
+        var argv = Environment.GetCommandLineArgs();
+        var i = Array.IndexOf(argv, "--channel");
+        if (i >= 0 && i + 1 < argv.Length)
+        {
+            var s = LauncherSettings.Load(); s.UpdateChannel = SelfUpdate.NormalizeChannel(argv[i + 1]); s.Save();
+            Console.WriteLine($"Update channel: {s.UpdateChannel}");
+        }
         var u = await SelfUpdate.CheckAsync("cli");
         if (!u.Available) { Console.WriteLine($"day8-launcher {u.Current} is up to date."); return 0; }
         Console.WriteLine($"Updating {u.Current} -> {u.Latest}…");

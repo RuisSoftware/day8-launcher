@@ -40,18 +40,30 @@ namespace Day8.Launcher
             try { var old = ExePath + ".old"; if (File.Exists(old)) File.Delete(old); } catch { }
         }
 
-        public static async Task<UpdateInfo> CheckAsync(string kind, Version current = null)
+        /// <summary>stable or development; null = the player's setting.</summary>
+        public static async Task<UpdateInfo> CheckAsync(string kind, Version current = null, string channel = null)
         {
+            channel ??= SettingsChannel();
             var json = await Http.GetStringAsync(ManifestUrl).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
-            var latest = Version.Parse(doc.RootElement.GetProperty("version").GetString());
-            var entry = doc.RootElement.GetProperty("files").GetProperty($"{kind}-{Rid}");
+            // latest.json: the top level is the stable release; "channels" holds one entry per channel.
+            var root = doc.RootElement;
+            if (root.TryGetProperty("channels", out var chs) && chs.TryGetProperty(channel, out var ch)) root = ch;
+            var latest = Version.Parse(root.GetProperty("version").GetString());
+            var entry = root.GetProperty("files").GetProperty($"{kind}-{Rid}");
             var file = entry.GetProperty("file").GetString();
             return new UpdateInfo
             {
                 Current = current ?? CurrentVersion(), Latest = latest, File = file,
                 Url = new Uri(new Uri(ManifestUrl), file).ToString(), Sha256 = entry.GetProperty("sha256").GetString(),
             };
+        }
+
+        public static string NormalizeChannel(string c) => string.Equals((c ?? "").Trim(), "development", StringComparison.OrdinalIgnoreCase) ? "development" : "stable";
+
+        private static string SettingsChannel()
+        {
+            try { return NormalizeChannel(LauncherSettings.Load()?.UpdateChannel); } catch { return "stable"; }
         }
 
         /// <summary>Downloads and installs the update over the running launcher. Returns null on success, else a reason.</summary>

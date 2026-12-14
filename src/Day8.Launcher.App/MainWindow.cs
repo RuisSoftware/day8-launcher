@@ -358,6 +358,8 @@ namespace Day8.Launcher.App
             Row("Server list address", master, null);
             var day8Only = new CheckBox { Content = "Day8 mods only (recommended): start with 0_TFP_Harmony + Day8Core; your own mods stay off and untouched", IsChecked = _settings.Day8ModsOnly, IsEnabled = Day8Profile.Supported };
             form.Children.Add(day8Only);
+            var devChannel = new CheckBox { Content = "Development updates: get new launcher builds before they are released (less tested)", IsChecked = SelfUpdate.NormalizeChannel(_settings.UpdateChannel) == "development" };
+            form.Children.Add(devChannel);
             var own = Day8Profile.PlayerMods(g);
             form.Children.Add(new TextBlock { Text = own.Count == 0 ? "No mods in your game folder." : "Mods in your game folder: " + string.Join(", ", own), Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
 
@@ -369,6 +371,7 @@ namespace Day8.Launcher.App
                 _settings.MasterUrl = string.IsNullOrWhiteSpace(master.Text) ? ServerList.DefaultUrl : master.Text.Trim();
                 _settings.ProtonOverride = proton.SelectedIndex > 0 ? protons[proton.SelectedIndex - 1].path : null;
                 _settings.Day8ModsOnly = day8Only.IsChecked == true;
+                _settings.UpdateChannel = devChannel.IsChecked == true ? "development" : "stable";
                 _settings.Save();
                 ShowBrowser();
                 await Refresh();

@@ -18,6 +18,9 @@ namespace Day8.Launcher
         /// <summary>Start through the Day8 profile: only Harmony + Day8Core (+ server content), the player's own mods stay off.</summary>
         public bool Day8ModsOnly { get; set; } = true;
 
+        /// <summary>Which launcher builds to update to: stable (default, tested releases) or development (newest, less tested).</summary>
+        public string UpdateChannel { get; set; } = "stable";
+
         public static string FilePath()
         {
             var dir = GameInstall.IsWindows
