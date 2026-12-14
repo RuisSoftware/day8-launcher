@@ -95,22 +95,24 @@ internal static class Program
                 if (!force && !dryRun) return 3;
             }
         }
+        SyncResult content = new SyncResult();
         if (!allMods && Day8Profile.Supported && g.GameExe != null)
         {
             var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine, server?.Day8Version);
-            var content = server == null || dryRun ? new SyncResult() : await SyncWithConsole(server);
+            content = server == null || dryRun ? new SyncResult() : await SyncWithConsole(server);
             g = Day8Profile.Prepare(g, coreDir, content.ModDirs, out var active);
             Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");
         }
         var shots = Environment.GetCommandLineArgs().Contains("--shots");
-        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots);
+        var loadscreen = GameStarter.FindLoadscreen(content.ResourceDirs);
+        var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
         if (dryRun) return 0;
         if (!g.Ready) throw new Exception("not ready to start the game (see problems above)");
         if (GameStarter.AlreadyRunning() && !force)
             throw new Exception("7 Days to Die is already running (or still starting). Close it first, or add --force.");
 
-        var r = GameStarter.StartDetached(g, ip, port, null, server?.Name, shots);
+        var r = GameStarter.StartDetached(g, ip, port, null, server?.Name, shots, loadscreen);
         Console.WriteLine($"Started (pid {r.Pid}), log: {r.LogPath}");
         Console.Write("Waiting for 7 Days to Die");
         await GameStarter.WaitForGame(r, 60, _ => Console.Write("."));

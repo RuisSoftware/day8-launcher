@@ -482,10 +482,12 @@ namespace Day8.Launcher.App
             try
             {
                 var start = _game;
+                string loadscreen = null;
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
                     var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version);
                     var modDirs = new List<string>();
+                    loadscreen = null;
                     if (server != null && !string.IsNullOrEmpty(server.ContentUrl))
                     {
                         _filesBar.IsVisible = true; _filesBar.Value = 0;
@@ -502,13 +504,14 @@ namespace Day8.Launcher.App
                             Dispatcher.UIThread.Post(() => { _filesBar.Value = frac; _filesText.Text = text; SetStatus(text, busyIndicator: true); });
                         });
                         modDirs = sync.ModDirs;
+                        loadscreen = GameStarter.FindLoadscreen(sync.ResourceDirs);
                         _filesBar.Value = 1;
                         _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +
                                           (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
-                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name));
+                var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name, false, loadscreen));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
                 if (r.GameRunning)
                     SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");

@@ -35,7 +35,7 @@ namespace Day8.Launcher
         /// -day8join/-day8name put Day8Core's client boot in charge: no menu, no news, straight to the server,
         /// automatic spawn, Day8 loading screen. Without a server the game just starts to its menu, faster.
         /// </summary>
-        public static List<string> GameArguments(string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
+        public static List<string> GameArguments(string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false, string loadscreenDir = null)
         {
             var a = new List<string> { "-skipintro", "-SkipNewsScreen=true" };
             if (!string.IsNullOrEmpty(ip) && port > 0)
@@ -44,10 +44,18 @@ namespace Day8.Launcher
                 if (!string.IsNullOrEmpty(serverName)) a.Add($"-day8name={serverName.Replace("\"", "'")}");
                 a.Add("-AllowJoinConfigModded=true");
             }
+            if (!string.IsNullOrEmpty(loadscreenDir)) a.Add($"-day8loadscreen={GamePath(loadscreenDir)}");
             if (screenshots) a.Add("-day8shots");
             if (!string.IsNullOrEmpty(userDataFolder)) a.Add($"-UserDataFolder={userDataFolder}");
             return a;
         }
+
+        /// <summary>A path as the (Windows) game sees it: on Linux through Proton that is the Z: drive.</summary>
+        public static string GamePath(string path) => GameInstall.IsWindows ? path : "Z:" + path.Replace('/', '\\');
+
+        /// <summary>The first server resource with a loading screen theme (loadscreen/config.json), if any.</summary>
+        public static string FindLoadscreen(IEnumerable<string> resourceDirs) =>
+            resourceDirs?.Select(d => Path.Combine(d, "loadscreen")).FirstOrDefault(d => File.Exists(Path.Combine(d, "config.json")));
 
         public static string LogDir()
         {
@@ -58,7 +66,7 @@ namespace Day8.Launcher
         }
 
         /// <summary>The command that runs the game (without the detaching wrapper), for display and tests.</summary>
-        public static (string file, List<string> args, Dictionary<string, string> env) Command(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
+        public static (string file, List<string> args, Dictionary<string, string> env) Command(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false, string loadscreenDir = null)
         {
             if (g.GameExe == null) throw new InvalidOperationException("7 Days to Die was not found");
             var env = new Dictionary<string, string> { ["SteamAppId"] = SteamLocator.AppId, ["SteamGameId"] = SteamLocator.AppId };
@@ -73,7 +81,7 @@ namespace Day8.Launcher
                 env["STEAM_COMPAT_DATA_PATH"] = g.CompatDataPath;
                 env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = g.SteamRoot;
             }
-            args.AddRange(GameArguments(ip, port, userDataFolder, serverName, screenshots));
+            args.AddRange(GameArguments(ip, port, userDataFolder, serverName, screenshots, loadscreenDir));
             return (file, args, env);
         }
 
@@ -81,9 +89,9 @@ namespace Day8.Launcher
             string.Join(" ", new[] { file }.Concat(args).Select(s => s.Contains(' ') ? $"\"{s}\"" : s));
 
         /// <summary>Starts the game detached and returns at once (use <see cref="WaitForGame"/> to check it came up).</summary>
-        public static StartResult StartDetached(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false)
+        public static StartResult StartDetached(GameInstall g, string ip, int port, string userDataFolder = null, string serverName = null, bool screenshots = false, string loadscreenDir = null)
         {
-            var (file, args, env) = Command(g, ip, port, userDataFolder, serverName, screenshots);
+            var (file, args, env) = Command(g, ip, port, userDataFolder, serverName, screenshots, loadscreenDir);
             Directory.CreateDirectory(LogDir());
             var log = Path.Combine(LogDir(), "game-start.log");
             var r = new StartResult { LogPath = log, Command = Describe(file, args) };
