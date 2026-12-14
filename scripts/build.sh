@@ -19,4 +19,15 @@ cp dist/obj-cli-linux-x64/day8-launcher dist/day8-launcher-linux-x64
 cp dist/obj-cli-win-x64/day8-launcher.exe dist/day8-launcher-win-x64.exe
 cp packaging/linux/install.sh packaging/linux/day8-launcher.desktop packaging/linux/day8-256.png dist/
 ( cd dist && sha256sum Day8Launcher-linux-x64 Day8Launcher-win-x64.exe day8-launcher-linux-x64 day8-launcher-win-x64.exe > SHA256SUMS )
+# Release manifest for the self-updater
+VER=$(grep -o '<Version>[^<]*' Directory.Build.props | cut -d'>' -f2)
+python3 - "$VER" <<'PY'
+import json, sys, hashlib
+v = sys.argv[1]
+files = {"app-linux-x64": "Day8Launcher-linux-x64", "app-win-x64": "Day8Launcher-win-x64.exe",
+         "cli-linux-x64": "day8-launcher-linux-x64", "cli-win-x64": "day8-launcher-win-x64.exe"}
+out = {"version": v, "files": {k: {"file": f, "sha256": hashlib.sha256(open("dist/" + f, "rb").read()).hexdigest()} for k, f in files.items()}}
+json.dump(out, open("dist/latest.json", "w"), indent=2)
+print("latest.json", v)
+PY
 ls -la dist | grep -v obj-

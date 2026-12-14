@@ -8,18 +8,31 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        SelfUpdate.CleanupOld();
+        if (args.Length > 0 && args[0] is "list" or "join")
+        {
+            try
+            {
+                var u = await SelfUpdate.CheckAsync("cli");
+                if (u.Available) Console.WriteLine($"(update available: {u.Latest}, run 'day8-launcher update')");
+            }
+            catch { }
+        }
         var cmd = args.Length > 0 ? args[0] : "help";
         try
         {
             switch (cmd)
             {
                 case "info": return Info();
+                case "update": return await Update();
+                case "version": Console.WriteLine($"day8-launcher {SelfUpdate.CurrentVersion()}"); return 0;
                 case "sync": return await Sync(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")));
                 case "selftest-start": return SelfTestStart(args.Skip(1).FirstOrDefault());
                 case "list": return await List(args.Contains("--no-ping"));
                 case "join": return await Join(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--dry-run"), args.Contains("--force"), args.Contains("--all-mods"));
                 default:
                     Console.WriteLine("day8-launcher info               what was found: Steam, 7 Days to Die, Proton\n" +
+                                      "day8-launcher update             install the newest launcher\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
                                       "day8-launcher sync <id>          download a server's files without starting the game\n" +
                                       "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods]");
@@ -112,6 +125,16 @@ internal static class Program
         var r = GameStarter.StartDetached(g, "127.0.0.1", 26900);
         Console.WriteLine($"started via {r.Method}, pid {r.Pid}, log {r.LogPath}");
         return r.Pid > 0 ? 0 : 1;
+    }
+
+    private static async Task<int> Update()
+    {
+        var u = await SelfUpdate.CheckAsync("cli");
+        if (!u.Available) { Console.WriteLine($"day8-launcher {u.Current} is up to date."); return 0; }
+        Console.WriteLine($"Updating {u.Current} -> {u.Latest}…");
+        var err = await SelfUpdate.ApplyAsync(u);
+        Console.WriteLine(err == null ? $"Updated to {u.Latest}." : "Update failed: " + err);
+        return err == null ? 0 : 1;
     }
 
     private static async Task<int> Sync(string id)

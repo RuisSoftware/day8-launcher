@@ -1,0 +1,6 @@
+<Project>
+  <!-- One version for the whole launcher (window app, CLI, core). The self-updater compares against it. -->
+  <PropertyGroup>
+    <Version>0.3.0</Version>
+  </PropertyGroup>
+</Project>

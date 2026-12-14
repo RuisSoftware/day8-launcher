@@ -35,6 +35,8 @@ namespace Day8.Launcher.App
         private bool _busy;
 
         private readonly TextBlock _setupStatus = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+        private readonly Button _updateButton = new Button { IsVisible = false };
+        private bool _updateChecked;
         private readonly TextBox _search = new TextBox { Watermark = "Search servers, tags, language…", Width = 280 };
         private readonly ListBox _list = new ListBox { Background = Brushes.Transparent };
         private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
@@ -98,7 +100,8 @@ namespace Day8.Launcher.App
             settings.Click += (_, __) => { if (_main.Content == _settingsView) ShowBrowser(); else ShowSettings(); };
 
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            right.Children.Add(_setupStatus); right.Children.Add(refresh); right.Children.Add(settings);
+            _updateButton.Click += (_, __) => { SelfUpdate.Restart(Environment.GetCommandLineArgs().Skip(1).ToArray()); Environment.Exit(0); };
+            right.Children.Add(_updateButton); right.Children.Add(_setupStatus); right.Children.Add(refresh); right.Children.Add(settings);
 
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             g.Children.Add(brand);
@@ -377,6 +380,23 @@ namespace Day8.Launcher.App
                 SetStatus("The server list could not be loaded: " + e.Message, busyIndicator: false, warn: true);
             }
             Loaded = true;
+            if (!_updateChecked) { _updateChecked = true; _ = CheckForUpdate(); }
+        }
+
+        /// <summary>Installs a newer launcher in the background; the button restarts into it.</summary>
+        private async Task CheckForUpdate()
+        {
+            try
+            {
+                SelfUpdate.CleanupOld();
+                var u = await SelfUpdate.CheckAsync("app");
+                if (!u.Available) return;
+                _updateButton.Content = $"Updating to {u.Latest}…"; _updateButton.IsEnabled = false; _updateButton.IsVisible = true;
+                var err = await SelfUpdate.ApplyAsync(u, f => Dispatcher.UIThread.Post(() => _updateButton.Content = $"Updating to {u.Latest}… {f:P0}"));
+                if (err == null) { _updateButton.Content = $"Restart for {u.Latest}"; _updateButton.IsEnabled = true; _updateButton.Background = Accent; _updateButton.Foreground = Brushes.White; }
+                else { _updateButton.Content = $"Update {u.Latest} failed"; ToolTip.SetTip(_updateButton, err); }
+            }
+            catch { /* offline: try again next start */ }
         }
 
         private void FillList()
