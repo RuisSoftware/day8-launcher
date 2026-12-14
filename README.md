@@ -43,5 +43,9 @@ dotnet run --project src/Day8.Launcher.Cli -- join <server id>
 **Ownership:** the launcher only accepts a Steam install (a Steam app manifest must exist). The real check happens on the Day8 server: it runs the game's own Steam ticket check, with Family Sharing denied by default. See day8-core `docs/ARCHITECTURE.md` §7.6.
 
 ## License
-MIT, see [LICENSE](LICENSE). Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 Steel Hull Studio.
+
+The Day8 Launcher is free software under the GNU General Public License, version 3 or later; see [LICENSE](LICENSE).
+You may use, study, change and share it. If you distribute a changed version, you must publish its source code under the same license.
+Third-party components keep their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 7 Days to Die is a trademark of The Fun Pimps; Day8 is not affiliated with The Fun Pimps or Valve.

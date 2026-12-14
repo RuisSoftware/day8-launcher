@@ -1,6 +1,6 @@
 # Third-party software
 
-The Day8 Launcher builds on these open-source components. They are included in the
+The Day8 Launcher (GPL-3.0-or-later) builds on these open-source components. They are included in the
 self-contained release files and keep their own licenses.
 
 | Component | License | Source |
