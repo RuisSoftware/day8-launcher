@@ -40,10 +40,21 @@ namespace Day8.Launcher
     {
         // ---------------------------------------------------------------- reading
 
+        private static (string path, DateTime mtime, List<SteamBranch> list) _cache;
+
         public static List<SteamBranch> Branches(string steamRoot, uint appId = 251570)
         {
             var path = Path.Combine(steamRoot ?? "", "appcache", "appinfo.vdf");
             if (!File.Exists(path)) return new List<SteamBranch>();
+            var mtime = File.GetLastWriteTimeUtc(path);
+            if (_cache.list != null && _cache.path == path && _cache.mtime == mtime) return _cache.list;
+            var result = ReadBranches(path, appId);
+            _cache = (path, mtime, result);
+            return result;
+        }
+
+        private static List<SteamBranch> ReadBranches(string path, uint appId)
+        {
             var d = File.ReadAllBytes(path);
             var info = AppInfoReader.Read(d, appId);
             var list = new List<SteamBranch>();

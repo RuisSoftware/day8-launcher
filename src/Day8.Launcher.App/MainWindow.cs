@@ -212,10 +212,12 @@ namespace Day8.Launcher.App
             Fact(1, "Ping", s.PingMs.HasValue ? $"{s.PingMs} ms" : "no answer");
             Fact(2, "Address", s.Address);
             Fact(3, "World", s.World);
-            Fact(4, "Game", s.GameVersion);
+            var vc = _game?.GameExe != null ? GameVersion.Check(_game, s.GameVersion) : null;
+            Fact(4, "Game", s.GameVersion + (vc == null || !vc.Known ? "" : vc.Match ? "  ✓ same as yours" : ""));
             Fact(5, "Day8", s.Day8Version);
             _details.Children.Add(facts);
 
+            if (vc != null && vc.Known && !vc.Match) _details.Children.Add(VersionBox(vc));
             if (s.Tags?.Count > 0) _details.Children.Add(Chips(s.Tags, Line));
             var filesIndex = _details.Children.Count;
             _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
@@ -263,6 +265,37 @@ namespace Day8.Launcher.App
             play.Click += async (_, __) => await Launch(s.Address, false, s);
             _playButtons.Add(play);
             _playSlot.Content = play;
+        }
+
+        /// <summary>Orange box with a one-click (confirmed) switch of the game's Steam branch.</summary>
+        private Control VersionBox(VersionCheck vc)
+        {
+            var text = new TextBlock { Text = $"{vc.Message} Joining needs the same version.", TextWrapping = TextWrapping.Wrap, Foreground = Fg, FontSize = 12 };
+            var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsVisible = false };
+            var btn = new Button { Content = $"Switch my game to {vc.Needed.Description.Replace(" Stable", "")}", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            var confirm = false;
+            btn.Click += async (_, __) =>
+            {
+                if (!confirm)
+                {
+                    confirm = true;
+                    btn.Content = "Steam closes, switches the game and downloads it. Click again to go on";
+                    return;
+                }
+                btn.IsEnabled = false; bar.IsVisible = true; SetBusy(true);
+                var err = await GameVersion.SwitchAsync(_game, vc.Needed, (t, f) => Dispatcher.UIThread.Post(() => { text.Text = t; bar.Value = f; SetStatus(t, busyIndicator: f < 1); }));
+                SetBusy(false);
+                if (err == null) { text.Text = $"Done: your game is now {vc.Needed.Description}."; SetStatus("Game switched. Press Play."); await Refresh(); return; }
+                text.Text = $"Automatic switch failed ({err}). In Steam: right-click 7 Days to Die → Properties → Betas → choose '{vc.Needed.Name}'. Steam opens the game page for you.";
+                SetStatus("Switch the game in Steam (see the server panel).", warn: true);
+                GameVersion.OpenSteamGamePage(_game);
+                btn.IsEnabled = true; confirm = false; btn.Content = $"Try again: switch to {vc.Needed.Name}";
+            };
+            return new Border
+            {
+                Background = Brush.Parse("#3a2a14"), BorderBrush = Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12),
+                Child = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Different game version", FontWeight = FontWeight.SemiBold, Foreground = Warn }, text, bar, btn } },
+            };
         }
 
         private static Control Chips(IEnumerable<string> items, IBrush bg)
@@ -427,6 +460,11 @@ namespace Day8.Launcher.App
             }
             _game = await Task.Run(() => _settings.Detect());
             if (!_game.Ready) { SetStatus(string.Join(" ", _game.Problems), warn: true); return; }
+            if (server != null && !force)
+            {
+                var vc = GameVersion.Check(_game, server.GameVersion);
+                if (vc.Known && !vc.Match) { SetStatus("Your game version differs from the server's: switch it in the server panel first.", warn: true); return; }
+            }
             if (!force && GameStarter.AlreadyRunning())
             {
                 _pendingAfterWarning = address;
