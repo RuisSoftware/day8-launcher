@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>day8-launcher</AssemblyName>
     <Nullable>disable</Nullable>
+    <ApplicationManifest>../Day8.Launcher.Core/app.manifest</ApplicationManifest>
     <ImplicitUsings>disable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Day8.Launcher;
 
 namespace Day8.Launcher.App
 {
@@ -12,14 +13,30 @@ namespace Day8.Launcher.App
         [STAThread]
         public static int Main(string[] args)
         {
-            var shot = Array.IndexOf(args, "--screenshot");
-            if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings"));
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-            return 0;
+            if (Elevation.HandleElevatedAction(args) is int code) return code;  // single action with admin rights
+            LauncherLog.Start("Day8Launcher");
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => LauncherLog.Fatal("unhandled", e.ExceptionObject as Exception ?? new Exception("unknown error"));
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) => { LauncherLog.Write("unobserved task error: " + e.Exception); e.SetObserved(); };
+            try
+            {
+                var shot = Array.IndexOf(args, "--screenshot");
+                if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings"));
+                BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+                LauncherLog.Write("closed normally");
+                return 0;
+            }
+            catch (Exception e)
+            {
+                LauncherLog.Fatal("start-up", e);
+                return 1;
+            }
         }
 
+        // GPU first, then software rendering, so an old or broken graphics driver never stops the launcher.
         public static AppBuilder BuildAvaloniaApp() =>
-            AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
+            AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace()
+                .With(new Win32PlatformOptions { RenderingMode = new[] { Win32RenderingMode.AngleEgl, Win32RenderingMode.Wgl, Win32RenderingMode.Software } })
+                .With(new X11PlatformOptions { RenderingMode = new[] { X11RenderingMode.Glx, X11RenderingMode.Egl, X11RenderingMode.Software } });
 
         /// <summary>Renders the window off-screen to a PNG (for docs and checks), without opening anything on the desktop.</summary>
         private static int Screenshot(string path, bool settings)

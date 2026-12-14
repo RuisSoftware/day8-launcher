@@ -6,6 +6,7 @@
     <AssemblyName>Day8Launcher</AssemblyName>
     <RootNamespace>Day8.Launcher.App</RootNamespace>
     <Nullable>disable</Nullable>
+    <ApplicationManifest>../Day8.Launcher.Core/app.manifest</ApplicationManifest>
     <ImplicitUsings>disable</ImplicitUsings>
     <InvariantGlobalization>true</InvariantGlobalization>
     <ApplicationIcon Condition="Exists('Assets/day8.ico')">Assets/day8.ico</ApplicationIcon>

@@ -8,6 +8,7 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (Elevation.HandleElevatedAction(args) is int code) return code;  // single action with admin rights
         SelfUpdate.CleanupOld();
         if (args.Length > 0 && args[0] is "list" or "join")
         {
@@ -193,7 +194,13 @@ internal static class Program
         if (!u.Available) { Console.WriteLine($"day8-launcher {u.Current} is up to date."); return 0; }
         Console.WriteLine($"Updating {u.Current} -> {u.Latest}…");
         var err = await SelfUpdate.ApplyAsync(u);
-        Console.WriteLine(err == null ? $"Updated to {u.Latest}." : "Update failed: " + err);
+        if (err != null && SelfUpdate.NeedsElevation)
+        {
+            Console.WriteLine(err);
+            Console.Write("Allow it now? [y/N] ");
+            if ((Console.ReadLine() ?? "").Trim().ToLowerInvariant().StartsWith("y")) err = SelfUpdate.ApplyElevated();
+        }
+        Console.WriteLine(err == null ? $"Updated to {u.Latest}." : "Update not installed: " + err);
         return err == null ? 0 : 1;
     }
 

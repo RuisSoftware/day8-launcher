@@ -179,9 +179,19 @@ namespace Day8.Launcher
                 if (SteamLocator.IsSteamRunning()) return "Steam did not close";
 
                 status($"Switching 7 Days to Die to {branch.Name}…", 0);
-                var text = File.ReadAllText(g.AppManifest);
-                File.WriteAllText(g.AppManifest + $".day8-backup-{DateTime.Now:yyyyMMdd-HHmmss}", text);
-                File.WriteAllText(g.AppManifest, SetBetaKey(text, branch.Name));
+                if (Elevation.CanWrite(g.AppManifest))
+                {
+                    var text = File.ReadAllText(g.AppManifest);
+                    File.WriteAllText(g.AppManifest + $".day8-backup-{DateTime.Now:yyyyMMdd-HHmmss}", text);
+                    File.WriteAllText(g.AppManifest, SetBetaKey(text, branch.Name));
+                }
+                else
+                {
+                    if (!GameInstall.IsWindows) return Elevation.Explain(g.AppManifest, "Switching the game's Steam branch");
+                    status(Elevation.Explain(g.AppManifest, "Switching the game's Steam branch") + " Windows asks for permission now.", 0);
+                    var err = Elevation.RunElevated("--set-beta", g.AppManifest, branch.Name);
+                    if (err != null) return err;
+                }
 
                 status("Starting Steam…", 0);
                 if (GameInstall.IsWindows) Process.Start(new ProcessStartInfo(SteamExe(g), "-silent") { UseShellExecute = true });

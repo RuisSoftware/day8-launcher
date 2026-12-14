@@ -61,7 +61,10 @@ namespace Day8.Launcher
             if (string.IsNullOrEmpty(exe) || exe.EndsWith("dotnet") || exe.EndsWith("dotnet.exe"))
                 return "running from source (dotnet run); nothing to update";
             var dir = Path.GetDirectoryName(exe);
-            var tmp = Path.Combine(dir, "." + Path.GetFileName(exe) + ".update");
+            var direct = Elevation.CanWrite(exe);
+            var updDir = Path.Combine(Day8Profile.DataDir(), "update");
+            Directory.CreateDirectory(updDir);
+            var tmp = direct ? Path.Combine(dir, "." + Path.GetFileName(exe) + ".update") : Path.Combine(updDir, Path.GetFileName(exe));
             try
             {
                 using (var resp = await Http.GetAsync(u.Url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
@@ -81,6 +84,13 @@ namespace Day8.Launcher
                     if (Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() != u.Sha256)
                         throw new IOException("the download is damaged (checksum mismatch)");
                 }
+                if (!direct)
+                {
+                    if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) { TryDelete(tmp); return Elevation.Explain(exe, "Updating the launcher here"); }
+                    NeedsElevation = true;
+                    PendingFile = tmp;
+                    return Elevation.Explain(exe, "Updating the launcher in this folder");
+                }
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
                     var old = exe + ".old";
@@ -97,6 +107,19 @@ namespace Day8.Launcher
             }
             catch (UnauthorizedAccessException) { TryDelete(tmp); return $"no permission to replace {exe}; download {u.Url} yourself"; }
             catch (Exception e) { TryDelete(tmp); return e.Message; }
+        }
+
+        /// <summary>Set when ApplyAsync stopped because the launcher's folder needs administrator rights (Windows).</summary>
+        public static bool NeedsElevation { get; private set; }
+        private static string PendingFile;
+
+        /// <summary>Windows: installs the downloaded update with one administrator prompt. Null on success.</summary>
+        public static string ApplyElevated()
+        {
+            if (PendingFile == null) return "no downloaded update";
+            var err = Elevation.RunElevated("--install-update", PendingFile, ExePath);
+            if (err == null) NeedsElevation = false;
+            return err;
         }
 
         public static void Restart(string[] args)

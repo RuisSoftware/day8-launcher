@@ -36,7 +36,7 @@ namespace Day8.Launcher.App
 
         private readonly TextBlock _setupStatus = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         private readonly Button _updateButton = new Button { IsVisible = false };
-        private bool _updateChecked;
+        private bool _updateChecked, _elevatedUpdate;
         private readonly TextBox _search = new TextBox { Watermark = "Search servers, tags, language…", Width = 280 };
         private readonly ListBox _list = new ListBox { Background = Brushes.Transparent };
         private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
@@ -80,7 +80,8 @@ namespace Day8.Launcher.App
             _search.TextChanged += (_, __) => FillList();
             _list.SelectionChanged += (_, __) => { _selected = _list.SelectedItem as Day8Server; ShowDetails(); };
             _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true, server: _selected?.Address == _pendingAfterWarning ? _selected : null); };
-            Opened += async (_, __) => await Refresh();
+            Opened += async (_, __) => { LauncherLog.Write("window opened"); await Refresh(); };
+            Dispatcher.UIThread.UnhandledException += (_, e) => { LauncherLog.Write("UI error: " + e.Exception); SetStatus("Something went wrong: " + e.Exception.Message + " (see launcher.log)", warn: true); e.Handled = true; };
             if (!IsVisible) Dispatcher.UIThread.Post(async () => await Refresh());
             ShowDetails();
         }
@@ -100,7 +101,17 @@ namespace Day8.Launcher.App
             settings.Click += (_, __) => { if (_main.Content == _settingsView) ShowBrowser(); else ShowSettings(); };
 
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            _updateButton.Click += (_, __) => { SelfUpdate.Restart(Environment.GetCommandLineArgs().Skip(1).ToArray()); Environment.Exit(0); };
+            _updateButton.Click += (_, __) =>
+            {
+                if (_elevatedUpdate)
+                {
+                    var e = SelfUpdate.ApplyElevated();
+                    if (e != null) { SetStatus("Update not installed: " + e, warn: true); return; }
+                    _elevatedUpdate = false;
+                }
+                SelfUpdate.Restart(Environment.GetCommandLineArgs().Skip(1).ToArray());
+                Environment.Exit(0);
+            };
             right.Children.Add(_updateButton); right.Children.Add(_setupStatus); right.Children.Add(refresh); right.Children.Add(settings);
 
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -395,6 +406,7 @@ namespace Day8.Launcher.App
         {
             SetStatus("Looking for Steam and 7 Days to Die…", busyIndicator: true);
             _game = await Task.Run(() => _settings.Detect());
+            LauncherLog.Write($"detect: steam={_game.SteamRoot} running={_game.SteamRunning} game={_game.GameDir} problems={string.Join(" | ", _game.Problems)}");
             if (_game.Ready) { _setupStatus.Text = "● Ready to play"; _setupStatus.Foreground = Good; }
             else { _setupStatus.Text = "● " + (_game.Problems.FirstOrDefault() ?? "Not ready"); _setupStatus.Foreground = Warn; }
 
@@ -427,6 +439,15 @@ namespace Day8.Launcher.App
                 _updateButton.Content = $"Updating to {u.Latest}…"; _updateButton.IsEnabled = false; _updateButton.IsVisible = true;
                 var err = await SelfUpdate.ApplyAsync(u, f => Dispatcher.UIThread.Post(() => _updateButton.Content = $"Updating to {u.Latest}… {f:P0}"));
                 if (err == null) { _updateButton.Content = $"Restart for {u.Latest}"; _updateButton.IsEnabled = true; _updateButton.Background = Accent; _updateButton.Foreground = Brushes.White; }
+                else if (SelfUpdate.NeedsElevation)
+                {
+                    // Never elevate on our own: explain, and only ask Windows for permission when the player clicks.
+                    _updateButton.Content = $"Install {u.Latest} (asks for permission)";
+                    _updateButton.IsEnabled = true;
+                    ToolTip.SetTip(_updateButton, err);
+                    SetStatus(err, warn: true);
+                    _elevatedUpdate = true;
+                }
                 else { _updateButton.Content = $"Update {u.Latest} failed"; ToolTip.SetTip(_updateButton, err); }
             }
             catch { /* offline: try again next start */ }
