@@ -1,6 +1,13 @@
 <Project>
   <!-- One version for the whole launcher (window app, CLI, core). The self-updater compares against it. -->
   <PropertyGroup>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
+    <!-- Shown in Windows file properties and Task Manager -->
+    <Company>Steel Hull Studio</Company>
+    <Product>Day8 Launcher</Product>
+    <AssemblyTitle>Day8 Launcher</AssemblyTitle>
+    <Description>Day8 Launcher for 7 Days to Die: find Day8 servers and join them</Description>
+    <Copyright>Copyright (c) 2026 Steel Hull Studio</Copyright>
+    <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
 </Project>

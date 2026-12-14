@@ -34,7 +34,11 @@ namespace Day8.Launcher
         public static string ShadowDir() => Path.Combine(DataDir(), "game");
         public static string ModCacheDir() => Path.Combine(DataDir(), "mods");
 
-        public static bool Supported => !GameInstall.IsWindows; // Windows: needs junctions/hard links, comes later
+        /// <summary>
+        /// Linux: symbolic links. Windows: directory junctions (no administrator rights or Developer Mode
+        /// needed, work across drives) for folders, and copies of the few loose files in the game folder.
+        /// </summary>
+        public static bool Supported => true;
 
         /// <summary>Mods the player has in the real game folder (shown in the launcher; not used in Day8 mode).</summary>
         public static List<string> PlayerMods(GameInstall g)
@@ -101,7 +105,6 @@ namespace Day8.Launcher
         /// </summary>
         public static GameInstall Prepare(GameInstall real, string day8CoreDir, IEnumerable<string> extraModDirs, out List<string> activeMods)
         {
-            if (!Supported) throw new PlatformNotSupportedException("the Day8 mod profile is not available on Windows yet");
             var shadow = ShadowDir();
             Directory.CreateDirectory(shadow);
 
@@ -112,7 +115,7 @@ namespace Day8.Launcher
                 var name = Path.GetFileName(entry);
                 if (name == "Mods") continue;
                 wanted.Add(name);
-                if (name.Equals("7DaysToDie.exe", StringComparison.OrdinalIgnoreCase))
+                if (name.Equals("7DaysToDie.exe", StringComparison.OrdinalIgnoreCase) || (GameInstall.IsWindows && File.Exists(entry)))
                     CopyIfChanged(entry, Path.Combine(shadow, name)); // a real copy, so Wine/Windows report the shadow folder as the game folder
                 else
                     Link(Path.Combine(shadow, name), entry);
@@ -121,7 +124,9 @@ namespace Day8.Launcher
             {
                 var name = Path.GetFileName(entry);
                 if (name == "Mods" || wanted.Contains(name)) continue;
-                if (new FileInfo(entry).LinkTarget != null || name.Equals("7DaysToDie.exe", StringComparison.OrdinalIgnoreCase)) File.Delete(entry); // only ever remove our own files
+                // only ever remove our own entries: links, and on Windows the loose files we copied
+                if (IsLink(entry)) RemoveLink(entry);
+                else if (File.Exists(entry) && (GameInstall.IsWindows || name.Equals("7DaysToDie.exe", StringComparison.OrdinalIgnoreCase))) File.Delete(entry);
             }
 
             // 2. Mods: rebuilt from scratch every start, links only.
@@ -129,7 +134,7 @@ namespace Day8.Launcher
             if (Directory.Exists(mods))
                 foreach (var e in Directory.EnumerateFileSystemEntries(mods))
                 {
-                    if (new FileInfo(e).LinkTarget != null) File.Delete(e);
+                    if (IsLink(e)) RemoveLink(e);
                     else throw new Exception($"unexpected real folder in the Day8 Mods folder: {e}");
                 }
             Directory.CreateDirectory(mods);
@@ -165,7 +170,7 @@ namespace Day8.Launcher
         private static void CopyIfChanged(string src, string dst)
         {
             var dfi = new FileInfo(dst);
-            if (dfi.LinkTarget != null) File.Delete(dst);
+            if (IsLink(dst)) RemoveLink(dst);
             var s = new FileInfo(src);
             dfi.Refresh();
             if (dfi.Exists && dfi.Length == s.Length && dfi.LastWriteTimeUtc == s.LastWriteTimeUtc) return;
@@ -175,16 +180,62 @@ namespace Day8.Launcher
 
         private static void Link(string at, string target)
         {
-            var fi = new FileInfo(at);
-            if (fi.LinkTarget != null)
+            var current = LinkTargetOf(at);
+            if (current != null)
             {
-                if (fi.LinkTarget == target) return;
-                File.Delete(at);
+                if (SamePath(current, target)) return;
+                RemoveLink(at);
             }
             else if (File.Exists(at) || Directory.Exists(at))
                 throw new Exception($"{at} exists and is not a Day8 link; not touching it");
-            if (Directory.Exists(target)) Directory.CreateSymbolicLink(at, target);
+            if (GameInstall.IsWindows)
+            {
+                if (!Directory.Exists(target)) { CopyIfChanged(target, at); return; }
+                Junction(at, target);
+            }
+            else if (Directory.Exists(target)) Directory.CreateSymbolicLink(at, target);
             else File.CreateSymbolicLink(at, target);
+        }
+
+        /// <summary>Target of a symbolic link or junction at <paramref name="path"/>, or null.</summary>
+        private static string LinkTargetOf(string path)
+        {
+            try
+            {
+                FileSystemInfo fi = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+                var t = fi.LinkTarget;
+                if (t == null) return null;
+                return t.StartsWith(@"\??\") ? t.Substring(4) : t; // junctions can report the NT form
+            }
+            catch { return null; }
+        }
+
+        private static bool IsLink(string path) => LinkTargetOf(path) != null;
+
+        private static bool SamePath(string a, string b) =>
+            string.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar),
+                GameInstall.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+        /// <summary>Removes a link or junction itself, never what it points to.</summary>
+        private static void RemoveLink(string path)
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, false); // a directory link/junction: removes only the link
+            else File.Delete(path);
+        }
+
+        /// <summary>Windows: a directory junction (mklink /J), which needs no administrator rights.</summary>
+        private static void Junction(string at, string target)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                Arguments = $"/d /c mklink /J \"{at}\" \"{target}\"",
+            };
+            using var p = System.Diagnostics.Process.Start(psi);
+            var err = p.StandardError.ReadToEnd() + p.StandardOutput.ReadToEnd();
+            p.WaitForExit(15000);
+            if (p.ExitCode != 0 || !Directory.Exists(at))
+                throw new Exception($"could not link {at} to {target}: {err.Trim()}");
         }
     }
 }

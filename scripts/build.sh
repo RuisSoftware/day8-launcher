@@ -17,7 +17,7 @@ cp dist/obj-app-linux-x64/Day8Launcher dist/Day8Launcher-linux-x64
 cp dist/obj-app-win-x64/Day8Launcher.exe dist/Day8Launcher-win-x64.exe
 cp dist/obj-cli-linux-x64/day8-launcher dist/day8-launcher-linux-x64
 cp dist/obj-cli-win-x64/day8-launcher.exe dist/day8-launcher-win-x64.exe
-cp packaging/linux/install.sh packaging/linux/day8-launcher.desktop packaging/linux/day8-256.png dist/
+cp packaging/linux/install.sh packaging/linux/day8-launcher.desktop packaging/linux/day8-256.png packaging/windows/install.ps1 dist/
 ( cd dist && sha256sum Day8Launcher-linux-x64 Day8Launcher-win-x64.exe day8-launcher-linux-x64 day8-launcher-win-x64.exe > SHA256SUMS )
 # Release manifest for the self-updater
 VER=$(grep -o '<Version>[^<]*' Directory.Build.props | cut -d'>' -f2)
