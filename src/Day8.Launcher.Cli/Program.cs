@@ -83,7 +83,7 @@ internal static class Program
         foreach (var p in g.Problems) Console.WriteLine("problem: " + p);
         if (!allMods && Day8Profile.Supported && g.GameExe != null)
         {
-            var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine);
+            var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine, server?.Day8Version);
             var content = server == null || dryRun ? new SyncResult() : await SyncWithConsole(server);
             g = Day8Profile.Prepare(g, coreDir, content.ModDirs, out var active);
             Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");

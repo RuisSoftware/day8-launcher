@@ -44,21 +44,30 @@ namespace Day8.Launcher
         }
 
         /// <summary>Makes sure the cached Day8Core release is current (download + SHA-256 check). Returns its folder.</summary>
-        public static async Task<(string dir, string version)> EnsureDay8Core(Action<string> status = null)
+        public static async Task<(string dir, string version)> EnsureDay8Core(Action<string> status = null, string wantedVersion = null)
         {
             Directory.CreateDirectory(ModCacheDir());
+            wantedVersion = Normalize(wantedVersion);
             string json;
-            try { json = await Http.GetStringAsync(ReleaseUrl + "latest.json").ConfigureAwait(false); }
+            try { json = await Http.GetStringAsync(ReleaseUrl + "versions.json").ConfigureAwait(false); }
             catch (Exception e)
             {
-                var cached = Directory.GetDirectories(ModCacheDir(), "Day8Core-*").OrderByDescending(d => d).FirstOrDefault();
+                var cached = Directory.GetDirectories(ModCacheDir(), "Day8Core-" + (wantedVersion ?? "*")).OrderByDescending(d => d).FirstOrDefault();
                 if (cached != null) { status?.Invoke("Offline: using the Day8Core already downloaded"); return (Path.Combine(cached, "Day8Core"), Path.GetFileName(cached).Substring(9)); }
                 throw new Exception("could not reach the Day8 release channel: " + e.Message);
             }
             using var doc = JsonDocument.Parse(json);
-            var version = doc.RootElement.GetProperty("version").GetString();
-            var file = doc.RootElement.GetProperty("file").GetString();
-            var sha = doc.RootElement.GetProperty("sha256").GetString();
+            // The server's own Day8Core version, so client and server always match; newest when unknown.
+            var version = wantedVersion ?? doc.RootElement.GetProperty("latest").GetString();
+            var entry = doc.RootElement.GetProperty("versions").EnumerateArray().FirstOrDefault(v => v.GetProperty("version").GetString() == version);
+            if (entry.ValueKind == JsonValueKind.Undefined)
+            {
+                status?.Invoke($"Day8Core {version} (the server's version) is not in the release channel; using the newest");
+                version = doc.RootElement.GetProperty("latest").GetString();
+                entry = doc.RootElement.GetProperty("versions").EnumerateArray().First(v => v.GetProperty("version").GetString() == version);
+            }
+            var file = entry.GetProperty("file").GetString();
+            var sha = entry.GetProperty("sha256").GetString();
             var target = Path.Combine(ModCacheDir(), "Day8Core-" + version);
             var modDir = Path.Combine(target, "Day8Core");
             if (File.Exists(Path.Combine(target, ".sha256")) && File.ReadAllText(Path.Combine(target, ".sha256")).Trim() == sha && Directory.Exists(modDir))
@@ -143,6 +152,14 @@ namespace Day8.Launcher
                 CompatDataPath = real.CompatDataPath, ProtonPath = real.ProtonPath, ProtonName = real.ProtonName, SteamRunning = real.SteamRunning,
                 GameDir = shadow, GameExe = Path.Combine(shadow, "7DaysToDie.exe"), Problems = new List<string>(real.Problems),
             };
+        }
+
+        /// <summary>"0.3.0.0" -> "0.3.0"; empty -> null.</summary>
+        public static string Normalize(string v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return null;
+            var parts = v.Trim().Split('.');
+            return string.Join(".", parts.Take(3));
         }
 
         private static void CopyIfChanged(string src, string dst)

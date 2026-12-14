@@ -446,7 +446,7 @@ namespace Day8.Launcher.App
                 var start = _game;
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
-                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)));
+                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version);
                     var modDirs = new List<string>();
                     if (server != null && !string.IsNullOrEmpty(server.ContentUrl))
                     {
