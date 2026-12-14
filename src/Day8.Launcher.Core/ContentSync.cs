@@ -23,6 +23,8 @@ namespace Day8.Launcher
     {
         [JsonPropertyName("name")] public string Name { get; set; }
         [JsonPropertyName("kind")] public string Kind { get; set; }
+        /// <summary>A content resource: game content Day8Core registers with the game (Day8Core 0.6+).</summary>
+        [JsonPropertyName("content")] public bool Content { get; set; }
         [JsonPropertyName("size")] public long Size { get; set; }
         [JsonPropertyName("files")] public List<ContentFileInfo> Files { get; set; } = new List<ContentFileInfo>();
     }
@@ -167,7 +169,7 @@ namespace Day8.Launcher
             }
             // Content resources (a game/ folder, docs/CONTENT_RESOURCES.md in day8-core): Day8Core registers them with
             // the game in this order, from -day8content=<packs/resources>.
-            var content = manifest.Packs.Where(p => p.Kind == "resource" && p.Files.Any(f => f.Path.StartsWith("game/", StringComparison.Ordinal))).Select(p => p.Name).ToList();
+            var content = manifest.Packs.Where(p => p.Kind == "resource" && (p.Content || p.Files.Any(f => f.Path.StartsWith("game/", StringComparison.Ordinal)))).Select(p => p.Name).ToList();
             if (content.Count > 0)
             {
                 var resDir = Path.Combine(packsDir, "resources");

@@ -7,7 +7,7 @@ name: Build
 
 on:
   push:
-    branches: [development, stable]
+    branches: [main, stable]
     tags: ['v*']
   pull_request:
   workflow_dispatch:

@@ -1,19 +1,28 @@
 # Working on Day8
 
 ## Branches
-- **`development`**: where all work lands. Development builds come from here. Servers that set `day8_channel development` in `day8.cfg` get them.
-- **`stable`**: only tested releases. Everyone gets these by default.
-  - A release is a merge from `development` into `stable`, plus a version tag (`vX.Y.Z`).
-  - Fixes for stable are made on `development` first and then merged.
+| Branch | What it holds | Update channel |
+|---|---|---|
+| **`main`** | All work lands here, in small commits. | **development**: servers with `day8_channel development` and players who chose "Development updates" |
+| **`stable`** | Only tested releases, each tagged `vX.Y.Z`. | **stable**: everyone, by default |
 
-## Issues
-Bugs and ideas go in this repository's issue tracker. Pick a form, then label the issue:
-- **Area:** `area: core`, `area: launcher`, `area: lua-api`, `area: content`, `area: nui`, ...
-- **Type:** `type: bug`, `type: feature`, `type: task`
-- **Priority:** `priority: high`, `medium` or `low`
+The channel names say what a server owner gets. `development` is clearer to them than `main`.
 
-Questions and help: the [Day8 forum](https://day8.steelhullstudio.nl/forum/).
+## Roadmap and issues
+- **Issues are the backlog.** Every bug, idea and task is an issue with three labels:
+  - an area: `area: core`, `area: launcher`, `area: lua-api`, `area: content`, `area: nui`, ...
+  - a type: `type: bug`, `type: feature`, `type: task`
+  - a priority: `priority: high`, `medium` or `low`
+  - Waiting on something else: `status: blocked`.
+- **A milestone is a release**, for example *Day8Core 0.7*. Every issue that should be in it gets that milestone. The milestones together are the roadmap (see `docs/ROADMAP.md` in day8-core).
+- **Commits refer to their issue:** `Fixes #12` closes it when the commit reaches `main` on GitHub.
+- Questions and help go to the [Day8 forum](https://day8.steelhullstudio.nl/forum/), not the issue tracker.
 
-## Commits
-- Small commits with a clear message: what changed and why.
-- Refer to issues with `#123`. Write `Fixes #123` to close one when the commit lands.
+## Releasing
+1. All issues in the milestone are closed, or moved to the next milestone.
+2. Tests pass, and the build runs on the dev servers through the development channel.
+3. Move `stable` to the tested commit of `main` (fast-forward) and tag it `vX.Y.Z`.
+4. Publish to the stable channel:
+   - Day8Core: `scripts/publish_mod.sh promote X.Y.Z`
+   - launcher: `scripts/publish_site.sh stable`
+5. Close the milestone.
