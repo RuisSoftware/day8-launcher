@@ -69,8 +69,8 @@ namespace Day8.Launcher.App
             var theme = new Avalonia.Themes.Fluent.FluentTheme();
             theme.Palettes[Avalonia.Styling.ThemeVariant.Dark] = new Avalonia.Themes.Fluent.ColorPaletteResources
             {
-                Accent = Avalonia.Media.Color.Parse("#a8321f"),
-                RegionColor = Avalonia.Media.Color.Parse("#141210"),
+                Accent = Avalonia.Media.Color.Parse("#e3561a"),
+                RegionColor = Avalonia.Media.Color.Parse("#130f0c"),
             };
             Styles.Add(theme);
             RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;

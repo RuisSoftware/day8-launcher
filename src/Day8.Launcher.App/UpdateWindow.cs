@@ -27,7 +27,7 @@ namespace Day8.Launcher.App
         private static readonly IBrush Warn = Brush.Parse("#f0a46a");
 
         private readonly string[] _args;
-        private readonly TextBlock _title = new TextBlock { FontSize = 17, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock _title = new TextBlock { FontSize = 18, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, FontFamily = MainWindow.Heading };
         private readonly TextBlock _detail = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, MinHeight = 36 };
         private readonly ProgressBar _bar = new ProgressBar { Height = 4, MinHeight = 4, Minimum = 0, Maximum = 1, CornerRadius = new CornerRadius(0) };
         private readonly StackPanel _buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right };

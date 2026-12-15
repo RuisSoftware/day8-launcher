@@ -19,14 +19,16 @@ namespace Day8.Launcher.App
     /// </summary>
     public sealed class MainWindow : Window
     {
-        private static readonly IBrush Bg = Brush.Parse("#141210");
-        private static readonly IBrush Panel = Brush.Parse("#1c1916");
-        private static readonly IBrush Line = Brush.Parse("#2c2824");
-        private static readonly IBrush Muted = Brush.Parse("#9c948a");
-        private static readonly IBrush Fg = Brush.Parse("#ece6dc");
-        private static readonly IBrush Accent = Brush.Parse("#c23a2b");
-        private static readonly IBrush Good = Brush.Parse("#7cc48a");
-        private static readonly IBrush Warn = Brush.Parse("#e0a84f");
+        private static readonly IBrush Bg = Brush.Parse("#130f0c");
+        private static readonly IBrush Panel = Brush.Parse("#1a1512");
+        private static readonly IBrush Line = Brush.Parse("#2a231e");
+        private static readonly IBrush Muted = Brush.Parse("#a89c90");
+        private static readonly IBrush Fg = Brush.Parse("#f5ebe2");
+        private static readonly IBrush Accent = Brush.Parse("#e3561a");
+        private static readonly IBrush Good = Brush.Parse("#8fcf3c");
+        private static readonly IBrush Warn = Brush.Parse("#f0a46a");
+        // DAY8 Minimal Dark (day8-core branding/day8.css): Space Grotesk for headings, Inter for the rest.
+        public static readonly FontFamily Heading = new FontFamily("avares://Day8Launcher/Assets/Fonts#Space Grotesk");
 
         private readonly LauncherSettings _settings = LauncherSettings.Load();
         private GameInstall _game;
@@ -131,7 +133,7 @@ namespace Day8.Launcher.App
             _list.ItemTemplate = new FuncDataTemplate<Day8Server>((s, _) => ServerRow(s), supportsRecycling: false);
 
             var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 8) };
-            head.Children.Add(new TextBlock { Text = "Servers", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Fg, VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = "Servers", FontSize = 20, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(_search, 1); head.Children.Add(_search);
 
             var colHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,90,70"), Margin = new Thickness(12, 0, 12, 4) };
@@ -143,7 +145,7 @@ namespace Day8.Launcher.App
             DockPanel.SetDock(head, Dock.Top); left.Children.Add(head);
             DockPanel.SetDock(colHead, Dock.Top); left.Children.Add(colHead);
             DockPanel.SetDock(_listInfo, Dock.Bottom); left.Children.Add(_listInfo);
-            left.Children.Add(new Border { Child = _list, Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1) });
+            left.Children.Add(new Border { Child = _list, Background = Panel, CornerRadius = new CornerRadius(2), BorderBrush = Line, BorderThickness = new Thickness(1) });
 
             var rightDock = new DockPanel();
             DockPanel.SetDock(_playSlot, Dock.Bottom);
@@ -152,7 +154,7 @@ namespace Day8.Launcher.App
             var right = new Border
             {
                 Child = rightDock,
-                Background = Panel, CornerRadius = new CornerRadius(8), BorderBrush = Line, BorderThickness = new Thickness(1),
+                Background = Panel, CornerRadius = new CornerRadius(2), BorderBrush = Line, BorderThickness = new Thickness(1),
                 Padding = new Thickness(18), Margin = new Thickness(10, 16, 20, 12),
             };
 
@@ -211,11 +213,11 @@ namespace Day8.Launcher.App
             var s = _selected;
             if (s == null)
             {
-                _details.Children.Add(new TextBlock { Text = "Pick a server", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Fg });
+                _details.Children.Add(new TextBlock { Text = "Pick a server", FontSize = 20, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg });
                 _details.Children.Add(new TextBlock { Text = "Day8 servers run sandboxed Lua resources: roleplay, jobs, minigames. The launcher installs what a server needs and starts 7 Days to Die for you.", TextWrapping = TextWrapping.Wrap, Foreground = Muted });
                 return;
             }
-            _details.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+            _details.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrEmpty(s.Description))
                 _details.Children.Add(new TextBlock { Text = s.Description, TextWrapping = TextWrapping.Wrap, Foreground = Muted });
 
@@ -238,7 +240,7 @@ namespace Day8.Launcher.App
             if (s.Tags?.Count > 0) _details.Children.Add(Chips(s.Tags, Line));
             var filesIndex = _details.Children.Count;
             _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
-            _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a211d")) : new TextBlock { Text = "none listed", Foreground = Muted });
+            _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a1d16")) : new TextBlock { Text = "none listed", Foreground = Muted });
 
             var own = Day8Profile.PlayerMods(_game).Where(m => !Day8Profile.AlwaysFromGame.Contains(m)).ToList();
             var modsText = !_settings.Day8ModsOnly || !Day8Profile.Supported
@@ -259,7 +261,7 @@ namespace Day8.Launcher.App
             _filesBar.IsVisible = false;
             var content = new Border
             {
-                Background = Brush.Parse("#191613"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12),
+                Background = Brush.Parse("#17120f"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(12),
                 Child = new StackPanel
                 {
                     Spacing = 6,
@@ -276,7 +278,7 @@ namespace Day8.Launcher.App
             var play = new Button
             {
                 Content = "PLAY", Tag = "play", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
-                FontSize = 20, FontWeight = FontWeight.Bold, Padding = new Thickness(0, 14), Background = Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
+                FontSize = 20, FontWeight = FontWeight.Bold, FontFamily = Heading, Padding = new Thickness(0, 14), CornerRadius = new CornerRadius(2), Background = Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
                 IsEnabled = !_busy,
             };
             play.Click += async (_, __) => await Launch(s.Address, false, s);
@@ -310,7 +312,7 @@ namespace Day8.Launcher.App
             };
             return new Border
             {
-                Background = Brush.Parse("#3a2a14"), BorderBrush = Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12),
+                Background = Brush.Parse("#3a2a14"), BorderBrush = Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(12),
                 Child = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Different game version", FontWeight = FontWeight.SemiBold, Foreground = Warn }, text, bar, btn } },
             };
         }
@@ -319,7 +321,7 @@ namespace Day8.Launcher.App
         {
             var w = new WrapPanel();
             foreach (var t in items)
-                w.Children.Add(new Border { Background = bg, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 6, 6),
+                w.Children.Add(new Border { Background = bg, CornerRadius = new CornerRadius(2), Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 6, 6),
                                             Child = new TextBlock { Text = t, FontSize = 12, Foreground = Fg } });
             return w;
         }
@@ -350,7 +352,7 @@ namespace Day8.Launcher.App
             proton.SelectedIndex = current >= 0 ? current + 1 : 0;
 
             var form = new StackPanel { Spacing = 8, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(24, 18) };
-            form.Children.Add(new TextBlock { Text = "Settings", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = Fg });
+            form.Children.Add(new TextBlock { Text = "Settings", FontSize = 22, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg });
             form.Children.Add(new TextBlock { Text = "Leave a field empty to use what the launcher found (shown greyed out).", Foreground = Muted });
             void Row(string label, Control c, string found)
             {
