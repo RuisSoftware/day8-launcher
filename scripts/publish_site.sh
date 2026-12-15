@@ -15,6 +15,12 @@ DEST="$BASE"; PREFIX=""
 mkdir -p "$DEST"
 cp dist/Day8Launcher-linux-x64 dist/Day8Launcher-win-x64.exe dist/day8-launcher-linux-x64 dist/day8-launcher-win-x64.exe dist/SHA256SUMS "$DEST/"
 if [[ "$CHANNEL" == "stable" ]]; then cp dist/install.sh dist/install.ps1 dist/day8-launcher.desktop dist/day8-256.png "$BASE/"; fi
+# downloads/ is not in git: a fresh checkout (or a worktree) starts from the live list, never from an empty one,
+# or the other channel's entry (and the top-level stable release that older launchers and the installers read) is lost.
+if [[ ! -f "$BASE/latest.json" ]]; then
+  curl -fsS https://day8.steelhullstudio.nl/downloads/launcher/latest.json -o "$BASE/latest.json" \
+    || { echo "no local latest.json and the live one could not be fetched; not publishing"; exit 1; }
+fi
 python3 - "$BASE/latest.json" dist/latest.json "$CHANNEL" "$PREFIX" <<'PY'
 import json, os, sys
 site_path, built_path, channel, prefix = sys.argv[1:5]
