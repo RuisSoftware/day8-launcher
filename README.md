@@ -16,7 +16,7 @@ It runs on Windows and on Linux (through Proton).
   It installs to `%LOCALAPPDATA%\Day8\Launcher` with Start menu and desktop shortcuts. No administrator rights needed.
 - **Linux:** run `curl -fsSL https://day8.steelhullstudio.nl/downloads/launcher/install.sh | bash`.
   It installs to `~/.local/share/day8/launcher` with app menu and desktop shortcuts.
-- **Releases:** the files are on the [GitHub releases](../../releases) page and at https://day8.steelhullstudio.nl/launcher/.
+- **Releases:** the files are on the [GitHub releases](../../releases) page and at https://day8.steelhullstudio.nl/launcher/, and soon on [Nexus Mods](https://www.nexusmods.com/7daystodie/mods/8998).
   The launcher updates itself after that.
 
 ## Updates
