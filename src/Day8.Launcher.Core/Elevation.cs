@@ -64,11 +64,22 @@ namespace Day8.Launcher
                 // args[1] = downloaded new launcher (already SHA-256 checked), args[2] = the file to replace
                 try
                 {
-                    var target = args[2];
-                    var old = target + ".old";
-                    if (File.Exists(old)) File.Delete(old);
-                    if (File.Exists(target)) File.Move(target, old);
-                    File.Copy(args[1], target, true);
+                    var staged = args[2] + ".update";
+                    File.Copy(args[1], staged, true);
+                    SelfUpdate.Swap(staged, args[2]);   // keeps the running version as <exe>.previous
+                    return 0;
+                }
+                catch { return 1; }
+            }
+            if (args.Length == 2 && args[0] == "--rollback-update")
+            {
+                // args[1] = the launcher file; puts <file>.previous back after a new version did not start
+                try
+                {
+                    var target = args[1];
+                    if (!File.Exists(target + ".previous")) return 1;
+                    if (File.Exists(target)) File.Delete(target);
+                    File.Move(target + ".previous", target);
                     return 0;
                 }
                 catch { return 1; }

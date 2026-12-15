@@ -19,6 +19,16 @@ It runs on Windows and on Linux (through Proton).
 - **Releases:** the files are on the [GitHub releases](../../releases) page and at https://day8.steelhullstudio.nl/launcher/.
   The launcher updates itself after that.
 
+## Updates
+- The launcher always runs the newest version of your update channel (stable, or development in Settings).
+  At every start a small window checks for a new launcher and installs it before the launcher opens. There is no skip.
+- The download is checked against the SHA-256 in `latest.json` before anything changes.
+- The running launcher never replaces its own file. The new version installs itself after the old one has closed,
+  keeps the old one as `<launcher>.previous`, and starts. If the new version does not start, the previous version is
+  put back and started again, and that build is not tried again. The next release installs as normal.
+- Offline: try again, or start the current version (joining servers needs the internet anyway).
+- A graphics driver that crashes the window: start with `DAY8_SOFTWARE_RENDER=1` for software rendering.
+
 ## Build
 - `scripts/build.sh` builds self-contained single files for Windows and Linux into `dist/`. Players need no .NET to run them.
 - The `.github/workflows/build.yml` workflow builds every push.

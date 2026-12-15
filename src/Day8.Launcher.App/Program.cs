@@ -13,6 +13,7 @@ namespace Day8.Launcher.App
         [STAThread]
         public static int Main(string[] args)
         {
+            if (SelfUpdate.HandleHelper(args) is int helper) return helper;    // installing an update (no window)
             if (Elevation.HandleElevatedAction(args) is int code) return code;  // single action with admin rights
             LauncherLog.Start("Day8Launcher");
             AppDomain.CurrentDomain.UnhandledException += (_, e) => LauncherLog.Fatal("unhandled", e.ExceptionObject as Exception ?? new Exception("unknown error"));
@@ -33,10 +34,14 @@ namespace Day8.Launcher.App
         }
 
         // GPU first, then software rendering, so an old or broken graphics driver never stops the launcher.
-        public static AppBuilder BuildAvaloniaApp() =>
-            AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace()
-                .With(new Win32PlatformOptions { RenderingMode = new[] { Win32RenderingMode.AngleEgl, Win32RenderingMode.Wgl, Win32RenderingMode.Software } })
-                .With(new X11PlatformOptions { RenderingMode = new[] { X11RenderingMode.Glx, X11RenderingMode.Egl, X11RenderingMode.Software } });
+        // A driver that crashes outright (instead of failing) is skipped with DAY8_SOFTWARE_RENDER=1.
+        public static AppBuilder BuildAvaloniaApp()
+        {
+            var soft = Environment.GetEnvironmentVariable("DAY8_SOFTWARE_RENDER") == "1";
+            return AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace()
+                .With(new Win32PlatformOptions { RenderingMode = soft ? new[] { Win32RenderingMode.Software } : new[] { Win32RenderingMode.AngleEgl, Win32RenderingMode.Wgl, Win32RenderingMode.Software } })
+                .With(new X11PlatformOptions { RenderingMode = soft ? new[] { X11RenderingMode.Software } : new[] { X11RenderingMode.Glx, X11RenderingMode.Egl, X11RenderingMode.Software } });
+        }
 
         /// <summary>Renders the window off-screen to a PNG (for docs and checks), without opening anything on the desktop.</summary>
         private static int Screenshot(string path, bool settings)
@@ -73,8 +78,9 @@ namespace Day8.Launcher.App
 
         public override void OnFrameworkInitializationCompleted()
         {
+            // The update window first; it opens the main window once the launcher is up to date.
             if (ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d)
-                d.MainWindow = new MainWindow();
+                d.MainWindow = new UpdateWindow(d.Args);
             base.OnFrameworkInitializationCompleted();
         }
     }

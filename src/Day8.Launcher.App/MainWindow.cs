@@ -36,7 +36,7 @@ namespace Day8.Launcher.App
 
         private readonly TextBlock _setupStatus = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         private readonly Button _updateButton = new Button { IsVisible = false };
-        private bool _updateChecked, _elevatedUpdate;
+        private bool _updateChecked;
         private readonly TextBox _search = new TextBox { Watermark = "Search servers, tags, language…", Width = 280 };
         private readonly ListBox _list = new ListBox { Background = Brushes.Transparent };
         private readonly TextBlock _listInfo = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(4, 6) };
@@ -114,12 +114,7 @@ namespace Day8.Launcher.App
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             _updateButton.Click += (_, __) =>
             {
-                if (_elevatedUpdate)
-                {
-                    var e = SelfUpdate.ApplyElevated();
-                    if (e != null) { SetStatus("Update not installed: " + e, warn: true); return; }
-                    _elevatedUpdate = false;
-                }
+                // A fresh start runs the update window, which installs the new version before anything else.
                 SelfUpdate.Restart(Environment.GetCommandLineArgs().Skip(1).ToArray());
                 Environment.Exit(0);
             };
@@ -442,29 +437,28 @@ namespace Day8.Launcher.App
             if (!_updateChecked) { _updateChecked = true; _ = CheckForUpdate(); }
         }
 
-        /// <summary>Installs a newer launcher in the background; the button restarts into it.</summary>
+        /// <summary>
+        /// The update window installed the newest launcher at start. While the launcher stays open, look again every
+        /// 30 minutes; a newer version shows a restart button (the update window installs it on the restart).
+        /// </summary>
         private async Task CheckForUpdate()
         {
-            try
+            while (true)
             {
-                SelfUpdate.CleanupOld();
-                var u = await SelfUpdate.CheckAsync("app");
-                if (!u.Available) return;
-                _updateButton.Content = $"Updating to {u.Latest}…"; _updateButton.IsEnabled = false; _updateButton.IsVisible = true;
-                var err = await SelfUpdate.ApplyAsync(u, f => Dispatcher.UIThread.Post(() => _updateButton.Content = $"Updating to {u.Latest}… {f:P0}"));
-                if (err == null) { _updateButton.Content = $"Restart for {u.Latest}"; _updateButton.IsEnabled = true; _updateButton.Background = Accent; _updateButton.Foreground = Brushes.White; }
-                else if (SelfUpdate.NeedsElevation)
+                try
                 {
-                    // Never elevate on our own: explain, and only ask Windows for permission when the player clicks.
-                    _updateButton.Content = $"Install {u.Latest} (asks for permission)";
-                    _updateButton.IsEnabled = true;
-                    ToolTip.SetTip(_updateButton, err);
-                    SetStatus(err, warn: true);
-                    _elevatedUpdate = true;
+                    var u = await SelfUpdate.CheckAsync("app");
+                    if (u.Available && !SelfUpdate.KnownBroken(u))
+                    {
+                        _updateButton.Content = $"Restart to update to {u.Latest}";
+                        _updateButton.IsEnabled = true; _updateButton.IsVisible = true;
+                        _updateButton.Background = Accent; _updateButton.Foreground = Brushes.White;
+                        return;
+                    }
                 }
-                else { _updateButton.Content = $"Update {u.Latest} failed"; ToolTip.SetTip(_updateButton, err); }
+                catch { /* offline: try again later */ }
+                await Task.Delay(TimeSpan.FromMinutes(30));
             }
-            catch { /* offline: try again next start */ }
         }
 
         private void FillList()

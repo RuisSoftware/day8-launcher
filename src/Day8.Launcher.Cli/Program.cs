@@ -231,12 +231,18 @@ internal static class Program
         var u = await SelfUpdate.CheckAsync("cli");
         if (!u.Available) { Console.WriteLine($"day8-launcher {u.Current} is up to date."); return 0; }
         Console.WriteLine($"Updating {u.Current} -> {u.Latest}…");
-        var err = await SelfUpdate.ApplyAsync(u);
+        var err = await SelfUpdate.DownloadAsync(u);
         if (err != null && SelfUpdate.NeedsElevation)
         {
             Console.WriteLine(err);
             Console.Write("Allow it now? [y/N] ");
             if ((Console.ReadLine() ?? "").Trim().ToLowerInvariant().StartsWith("y")) err = SelfUpdate.ApplyElevated();
+        }
+        if (err == null && !SelfUpdate.NeedsElevation)
+        {
+            // The command line tool ends right after this, so it can swap its own file (the old one stays as .previous).
+            try { SelfUpdate.Swap(SelfUpdate.StagedPath, SelfUpdate.InstalledPath); }
+            catch (Exception e) { err = e.Message; }
         }
         Console.WriteLine(err == null ? $"Updated to {u.Latest}." : "Update not installed: " + err);
         return err == null ? 0 : 1;
