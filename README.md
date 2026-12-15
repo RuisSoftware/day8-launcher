@@ -28,6 +28,9 @@ It runs on Windows and on Linux (through Proton).
   put back and started again, and that build is not tried again. The next release installs as normal.
 - Offline: try again, or start the current version (joining servers needs the internet anyway).
 - A graphics driver that crashes the window: start with `DAY8_SOFTWARE_RENDER=1` for software rendering.
+- Coming from 0.4.1 or older: that old launcher updates itself in the background and then fails to restart
+  ("Could not load file or assembly 'System.IO.Pipes'"). The new version is already installed by then: close the
+  launcher and open it again. This happens once; from 0.4.2 on the update window installs updates safely.
 
 ## Build
 - `scripts/build.sh` builds self-contained single files for Windows and Linux into `dist/`. Players need no .NET to run them.
