@@ -392,12 +392,30 @@ namespace Day8.Launcher.App
             buttons.Children.Add(save); buttons.Children.Add(back); buttons.Children.Add(logs);
             form.Children.Add(buttons);
 
+            form.Children.Add(new TextBlock { Text = "About", FontSize = 16, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, Margin = new Thickness(0, 24, 0, 0) });
             form.Children.Add(new TextBlock
             {
-                Text = $"Day8 Launcher {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)} by Steel Hull Studio. Settings file: {LauncherSettings.FilePath()}\n" +
-                       "Built with Avalonia (MIT) and .NET (MIT). 7 Days to Die is a trademark of The Fun Pimps; Day8 is not affiliated with The Fun Pimps.",
-                Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 24, 0, 0),
+                Text = $"Day8 Launcher {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)} by Steel Hull Studio (GPL-3.0-or-later). Settings file: {LauncherSettings.FilePath()}\n" +
+                       "Built with Avalonia (MIT), SkiaSharp and HarfBuzzSharp (MIT), .NET (MIT), the Inter and Space Grotesk typefaces (SIL Open Font License 1.1).\n" +
+                       "7 Days to Die is a trademark of The Fun Pimps; Day8 is not affiliated with The Fun Pimps or Valve.",
+                Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap,
             });
+            var nuiExe = NuiPackage.NewestInstalled();
+            var nuiVer = nuiExe != null ? Path.GetFileName(Path.GetDirectoryName(nuiExe)) : null;
+            form.Children.Add(new TextBlock
+            {
+                Text = nuiVer == null
+                    ? "Day8 NUI (the HTML engine for server screens) is not installed; it is downloaded when a server needs it."
+                    : $"Day8 NUI {nuiVer} (the HTML engine for server screens, in {Path.GetDirectoryName(nuiExe)}) contains the Chromium Embedded Framework (BSD licence), " +
+                      "Chromium and its third-party components (their notices are in Chromium-CREDITS.html), CefSharp (BSD licence) and the .NET runtime (MIT). The licence texts are in its licenses folder.",
+                Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+            });
+            if (nuiVer != null)
+            {
+                var lic = new Button { Content = "Open the Day8 NUI licences" };
+                lic.Click += (_, __) => OpenFolder(NuiPackage.LicensesDir(nuiVer));
+                form.Children.Add(lic);
+            }
             return new ScrollViewer { Content = form };
         }
 
@@ -541,6 +559,11 @@ namespace Day8.Launcher.App
                         _filesBar.Value = 1;
                         _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +
                                           (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
+                        if (NuiPackage.Needed(sync.ResourceDirs))
+                        {
+                            var nui = await EnsureNui();
+                            if (nui != null) extraArgs.Add(NuiPackage.GameArg(nui));
+                        }
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
@@ -553,6 +576,71 @@ namespace Day8.Launcher.App
             }
             catch (Exception e) { SetStatus("Could not start the game: " + e.Message, warn: true); }
             finally { SetBusy(false); }
+        }
+
+        /// <summary>
+        /// The server has HTML pages (a ui_page): make sure Day8 NUI is installed. The first time the player sees the
+        /// size and chooses Download or Join without; the download shows progress, can be stopped (it resumes next time)
+        /// and the player then joins without pages. Returns Day8Nui.exe, or null to join without pages.
+        /// </summary>
+        private async Task<string> EnsureNui()
+        {
+            NuiPackage.Info info;
+            try { info = await NuiPackage.CheckAsync(_settings.UpdateChannel); }
+            catch { return NuiPackage.NewestInstalled(); }   // offline: what is already here
+            if (info == null) return NuiPackage.NewestInstalled();
+            var have = NuiPackage.Installed(info);
+            if (have != null) return have;
+
+            var left = NuiPackage.Remaining(info);
+            var text = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Fg, FontSize = 12,
+                Text = $"This server shows its own screens (HUD, menus, character creator) with Day8 NUI, the HTML engine. " +
+                       $"Download: {ContentSync.FormatSize(left)}{(left < info.Size ? $" left of {ContentSync.FormatSize(info.Size)}" : "")}, " +
+                       $"{ContentSync.FormatSize(info.Unpacked)} on disk, once for all servers." };
+            var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsVisible = left < info.Size, Value = info.Size > 0 ? 1 - (double)left / info.Size : 0 };
+            var download = new Button { Content = left < info.Size ? "Continue download" : "Download", Background = Accent, Foreground = Brushes.White };
+            var skip = new Button { Content = "Join without" };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { download, skip } };
+            var box = new Border
+            {
+                Background = Brush.Parse("#17120f"), BorderBrush = Accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(12),
+                Child = new StackPanel { Spacing = 6, Children = { new TextBlock { Text = "Day8 NUI", FontWeight = FontWeight.SemiBold, Foreground = Fg }, text, bar, buttons } },
+            };
+            _details.Children.Insert(0, box);
+            try
+            {
+                var choice = new TaskCompletionSource<bool>();
+                download.Click += (_, __) => choice.TrySetResult(true);
+                skip.Click += (_, __) => choice.TrySetResult(false);
+                SetStatus("This server has HTML screens: download Day8 NUI or join without.");
+                if (!await choice.Task) { SetStatus("Joining without Day8 NUI: this server's HTML screens will not show."); return null; }
+
+                using var cts = new System.Threading.CancellationTokenSource();
+                skip.Content = "Stop and join without";
+                skip.Click += (_, __) => cts.Cancel();
+                download.IsVisible = false; bar.IsVisible = true;
+                var lastUi = DateTime.MinValue;
+                try
+                {
+                    var exe = await NuiPackage.EnsureAsync(info, p =>
+                    {
+                        var frac = p.Fraction; var t = $"Downloading Day8 NUI {info.Version}: {ContentSync.FormatSize(p.Done)} of {ContentSync.FormatSize(p.Total)}";
+                        Dispatcher.UIThread.Post(() => { bar.Value = frac; text.Text = t; SetStatus(t, busyIndicator: true); });
+                    }, cts.Token);
+                    return exe;
+                }
+                catch (OperationCanceledException)
+                {
+                    SetStatus("Day8 NUI stopped (it continues next time); joining without HTML screens.");
+                    return null;
+                }
+                catch (Exception e)
+                {
+                    SetStatus("Day8 NUI could not be downloaded (" + e.Message + "); joining without HTML screens.", warn: true);
+                    return NuiPackage.NewestInstalled();
+                }
+            }
+            finally { _details.Children.Remove(box); }
         }
 
         private void SetBusy(bool busy)

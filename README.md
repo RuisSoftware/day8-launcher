@@ -45,6 +45,8 @@ dotnet run --project src/Day8.Launcher.Cli -- join <server id>
 ```
 `join` starts the game and connects. Steam must be running. Add `--dry-run` to only print the command.
 
+Servers with their own HTML screens (HUD, menus, character creator) need **Day8 NUI**, the HTML engine. The launcher shows its size and downloads it the first time. That is about 210 MB, about 490 MB on disk, kept once for all servers. A stopped download continues next time. You can also join without it; the server's screens then do not show. `day8-launcher nui` shows the installed version, `--no-nui` on `join` skips it, and the licences are under Settings → About.
+
 ## How it starts the game
 - **Day8 profile:** a shadow game folder in the Day8 data folder. It links to the real install and has its own `Mods` folder, holding 0_TFP_Harmony, Day8Core and the server's mods. Your own mods and the real install are never touched. On Linux these are symbolic links; on Windows they are directory junctions, which need no administrator rights.
 - **Windows:** runs `7DaysToDie.exe`, which skips EAC; `SteamAppId` ties it to Steam.

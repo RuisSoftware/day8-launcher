@@ -7,6 +7,58 @@ using Day8.Launcher;
 // day8-launcher: command-line version of the Day8 Launcher core (the window version builds on the same core).
 internal static class Program
 {
+    /// <summary>day8-launcher nui [--download] [--channel development]: the Day8 NUI engine on this PC and on the update server.</summary>
+    private static async Task<int> Nui(bool download, string channel)
+    {
+        var info = await NuiPackage.CheckAsync(channel);
+        var here = NuiPackage.NewestInstalled();
+        Console.WriteLine("Installed: " + (here ?? "none"));
+        if (info == null) { Console.WriteLine("No Day8 NUI on this channel."); return 0; }
+        Console.WriteLine($"On the update server: Day8 NUI {info.Version} (CEF {info.Cef}), {ContentSync.FormatSize(info.Size)} download, {ContentSync.FormatSize(info.Unpacked)} on disk; " +
+                          (NuiPackage.Installed(info) != null ? "installed." : $"{ContentSync.FormatSize(NuiPackage.Remaining(info))} still to download."));
+        if (!download || NuiPackage.Installed(info) != null) return 0;
+        var last = -1;
+        var exe = await NuiPackage.EnsureAsync(info, p => { var pct = (int)(p.Fraction * 100); if (pct / 10 != last / 10) { last = pct; Console.WriteLine($"  {pct}%"); } });
+        Console.WriteLine("Ready: " + exe);
+        return 0;
+    }
+
+    /// <summary>The server has HTML pages: make sure Day8 NUI is here (size first, progress, resumes). Null = join without pages.</summary>
+    private static async Task<string> EnsureNuiWithConsole(bool skip)
+    {
+        if (skip) { Console.WriteLine("Joining without Day8 NUI (--no-nui): this server's HTML pages will not show."); return null; }
+        NuiPackage.Info info;
+        try { info = await NuiPackage.CheckAsync(); }
+        catch (Exception e)
+        {
+            var old = NuiPackage.NewestInstalled();
+            Console.WriteLine(old != null ? "Update server not reachable; using the Day8 NUI already here." : "Day8 NUI is not available (" + e.Message + "); joining without HTML pages.");
+            return old;
+        }
+        if (info == null) { Console.WriteLine("No Day8 NUI on your launcher channel yet; joining without HTML pages."); return NuiPackage.NewestInstalled(); }
+        var have = NuiPackage.Installed(info);
+        if (have != null) return have;
+        var left = NuiPackage.Remaining(info);
+        Console.WriteLine($"This server has HTML pages: downloading Day8 NUI {info.Version} (the HTML engine, {ContentSync.FormatSize(left)}" +
+                          (left < info.Size ? $" left of {ContentSync.FormatSize(info.Size)}" : "") + $", {ContentSync.FormatSize(info.Unpacked)} on disk, once for all servers). Ctrl+C stops; it resumes next time.");
+        try
+        {
+            var last = -1;
+            var exe = await NuiPackage.EnsureAsync(info, p =>
+            {
+                var pct = (int)(p.Fraction * 100);
+                if (pct / 5 != last / 5) { last = pct; Console.WriteLine($"  Day8 NUI {ContentSync.FormatSize(p.Done)} of {ContentSync.FormatSize(p.Total)} ({pct}%)"); }
+            });
+            Console.WriteLine($"Day8 NUI {info.Version} ready (licences: {NuiPackage.LicensesDir(info.Version)}).");
+            return exe;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Day8 NUI download failed (" + e.Message + "); joining without HTML pages.");
+            return NuiPackage.NewestInstalled();
+        }
+    }
+
     private static async Task<int> Main(string[] args)
     {
         if (Elevation.HandleElevatedAction(args) is int code) return code;  // single action with admin rights
@@ -58,6 +110,7 @@ internal static class Program
                 case "switch": return await Switch(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")), args.Contains("--yes"));
                 case "selftest-acf": return SelfTestAcf(args.Skip(1).FirstOrDefault(), args.Skip(2).FirstOrDefault());
                 case "version": Console.WriteLine($"day8-launcher {SelfUpdate.CurrentVersion()}"); return 0;
+                case "nui": return await Nui(args.Contains("--download"), args.SkipWhile(a => a != "--channel").Skip(1).FirstOrDefault());
                 case "sync": return await Sync(args.Skip(1).FirstOrDefault(a => !a.StartsWith("--")));
                 case "selftest-start": return SelfTestStart(args.Skip(1).FirstOrDefault());
                 case "list": return await List(args.Contains("--no-ping"));
@@ -69,7 +122,8 @@ internal static class Program
                                       "day8-launcher switch <branch>    switch 7 Days to Die to a Steam branch (closes Steam)  [--yes]\n" +
                                       "day8-launcher list               Day8 servers with ping and players\n" +
                                       "day8-launcher sync <id>          download a server's files without starting the game\n" +
-                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods] [--verify]");
+                                      "day8-launcher join <id|ip:port>  start 7 Days to Die (no EAC) and connect  [--dry-run] [--force] [--all-mods] [--verify] [--no-nui]\n" +
+                                      "day8-launcher nui [--download]   the Day8 NUI HTML engine: installed version, size, download");
                     return cmd == "help" ? 0 : 2;
             }
         }
@@ -136,6 +190,11 @@ internal static class Program
         if (Environment.GetCommandLineArgs().Contains("--vanilla")) Environment.SetEnvironmentVariable("DAY8_VANILLA_FLOW", "1");
         var loadscreen = content.Loadscreen ?? GameStarter.FindLoadscreen(content.ResourceDirs);
         var extra = (server?.UiArgs() ?? new List<string>()).Concat(content.GameArgs()).ToList();
+        if (!dryRun && NuiPackage.Needed(content.ResourceDirs))
+        {
+            var nui = await EnsureNuiWithConsole(Environment.GetCommandLineArgs().Contains("--no-nui"));
+            if (nui != null) extra.Add(NuiPackage.GameArg(nui));
+        }
         if (Environment.GetCommandLineArgs().Contains("--verify")) extra.Add("-day8verify"); // Day8Core checks icons, localization and assets of content resources after spawning
         var (file, cmdArgs, _) = GameStarter.Command(g, ip, port, null, server?.Name, shots, loadscreen, extra);
         Console.WriteLine((dryRun ? "Would run: " : "Starting: ") + GameStarter.Describe(file, cmdArgs));
