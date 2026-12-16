@@ -190,7 +190,7 @@ internal static class Program
         if (Environment.GetCommandLineArgs().Contains("--vanilla")) Environment.SetEnvironmentVariable("DAY8_VANILLA_FLOW", "1");
         var loadscreen = content.Loadscreen ?? GameStarter.FindLoadscreen(content.ResourceDirs);
         var extra = (server?.UiArgs() ?? new List<string>()).Concat(content.GameArgs()).ToList();
-        if (!dryRun && NuiPackage.Needed(content.ResourceDirs))
+        if (!dryRun)   // Day8 NUI is part of Day8: always
         {
             var nui = await EnsureNuiWithConsole(Environment.GetCommandLineArgs().Contains("--no-nui"));
             if (nui != null) extra.Add(NuiPackage.GameArg(nui));

@@ -82,7 +82,7 @@ namespace Day8.Launcher.App
             _search.TextChanged += (_, __) => FillList();
             _list.SelectionChanged += (_, __) => { _selected = _list.SelectedItem as Day8Server; ShowDetails(); };
             _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true, server: _selected?.Address == _pendingAfterWarning ? _selected : null); };
-            Opened += async (_, __) => { LauncherLog.Write("window opened"); await Refresh(); };
+            Opened += async (_, __) => { LauncherLog.Write("window opened"); _ = UpdateNui(); await Refresh(); };
             Dispatcher.UIThread.UnhandledException += (_, e) => { LauncherLog.Write("UI error: " + e.Exception); SetStatus("Something went wrong: " + e.Exception.Message + " (see launcher.log)", warn: true); e.Handled = true; };
             if (!IsVisible) Dispatcher.UIThread.Post(async () => await Refresh());
             ShowDetails();
@@ -570,11 +570,10 @@ namespace Day8.Launcher.App
                         _filesBar.Value = 1;
                         _filesText.Text = $"Up to date: {sync.Packs} pack(s), {ContentSync.FormatSize(sync.TotalBytes)}" +
                                           (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
-                        if (NuiPackage.Needed(sync.ResourceDirs))
-                        {
-                            var nui = await EnsureNui();
-                            if (nui != null) extraArgs.Add(NuiPackage.GameArg(nui));
-                        }
+                        // Day8 NUI is part of Day8: every server gets it, no question asked.
+                        var nui = await EnsureNui();
+                        if (nui == null) return;
+                        extraArgs.Add(NuiPackage.GameArg(nui));
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
@@ -589,69 +588,47 @@ namespace Day8.Launcher.App
             finally { SetBusy(false); }
         }
 
+        private Task<string> _nuiUpdate;
+
         /// <summary>
-        /// The server has HTML pages (a ui_page): make sure Day8 NUI is installed. The first time the player sees the
-        /// size and chooses Download or Join without; the download shows progress, can be stopped (it resumes next time)
-        /// and the player then joins without pages. Returns Day8Nui.exe, or null to join without pages.
+        /// Day8 NUI (the HTML engine) is part of Day8, like Day8Core: the launcher keeps the version of its channel
+        /// installed by itself, in the background from the moment it opens. Returns Day8Nui.exe, or null when there is no
+        /// engine at all (then the join stops with a message).
         /// </summary>
+        private Task<string> UpdateNui(Action<NuiPackage.Progress> progress = null)
+        {
+            if (_nuiUpdate != null && !_nuiUpdate.IsCompleted) return _nuiUpdate;
+            _nuiProgress = progress;
+            return _nuiUpdate = Task.Run(async () =>
+            {
+                NuiPackage.Info info;
+                try { info = await NuiPackage.CheckAsync(_settings.UpdateChannel); }
+                catch (Exception e) { LauncherLog.Write("NUI: version check failed (" + e.Message + ")"); return NuiPackage.NewestInstalled(); }
+                if (info == null) return NuiPackage.NewestInstalled();
+                var have = NuiPackage.Installed(info);
+                if (have != null) return have;
+                LauncherLog.Write($"NUI: downloading {info.Version}");
+                try { return await NuiPackage.EnsureAsync(info, p => _nuiProgress?.Invoke(p)); }
+                catch (Exception e) { LauncherLog.Write("NUI: download failed (" + e.Message + ")"); return NuiPackage.NewestInstalled(); }
+            });
+        }
+
+        private Action<NuiPackage.Progress> _nuiProgress;
+
+        /// <summary>Before a join: the engine must be there. A download in progress shows its progress here.</summary>
         private async Task<string> EnsureNui()
         {
-            NuiPackage.Info info;
-            try { info = await NuiPackage.CheckAsync(_settings.UpdateChannel); }
-            catch { return NuiPackage.NewestInstalled(); }   // offline: what is already here
-            if (info == null) return NuiPackage.NewestInstalled();
-            var have = NuiPackage.Installed(info);
-            if (have != null) return have;
-
-            var left = NuiPackage.Remaining(info);
-            var text = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Fg, FontSize = 12,
-                Text = $"This server shows its own screens (HUD, menus, character creator) with Day8 NUI, the HTML engine. " +
-                       $"Download: {ContentSync.FormatSize(left)}{(left < info.Size ? $" left of {ContentSync.FormatSize(info.Size)}" : "")}, " +
-                       $"{ContentSync.FormatSize(info.Unpacked)} on disk, once for all servers." };
-            var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsVisible = left < info.Size, Value = info.Size > 0 ? 1 - (double)left / info.Size : 0 };
-            var download = new Button { Content = left < info.Size ? "Continue download" : "Download", Background = Accent, Foreground = Brushes.White };
-            var skip = new Button { Content = "Join without" };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { download, skip } };
-            var box = new Border
+            var task = UpdateNui();
+            _nuiProgress = p =>
             {
-                Background = Brush.Parse("#17120f"), BorderBrush = Accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(12),
-                Child = new StackPanel { Spacing = 6, Children = { new TextBlock { Text = "Day8 NUI", FontWeight = FontWeight.SemiBold, Foreground = Fg }, text, bar, buttons } },
+                var frac = p.Fraction; var t = $"Updating Day8 NUI: {ContentSync.FormatSize(p.Done)} of {ContentSync.FormatSize(p.Total)}";
+                Dispatcher.UIThread.Post(() => { _filesBar.Value = frac; _filesText.Text = t; SetStatus(t, busyIndicator: true); });
             };
-            _details.Children.Insert(0, box);
-            try
-            {
-                var choice = new TaskCompletionSource<bool>();
-                download.Click += (_, __) => choice.TrySetResult(true);
-                skip.Click += (_, __) => choice.TrySetResult(false);
-                SetStatus("This server has HTML screens: download Day8 NUI or join without.");
-                if (!await choice.Task) { SetStatus("Joining without Day8 NUI: this server's HTML screens will not show."); return null; }
-
-                using var cts = new System.Threading.CancellationTokenSource();
-                skip.Content = "Stop and join without";
-                skip.Click += (_, __) => cts.Cancel();
-                download.IsVisible = false; bar.IsVisible = true;
-                var lastUi = DateTime.MinValue;
-                try
-                {
-                    var exe = await NuiPackage.EnsureAsync(info, p =>
-                    {
-                        var frac = p.Fraction; var t = $"Downloading Day8 NUI {info.Version}: {ContentSync.FormatSize(p.Done)} of {ContentSync.FormatSize(p.Total)}";
-                        Dispatcher.UIThread.Post(() => { bar.Value = frac; text.Text = t; SetStatus(t, busyIndicator: true); });
-                    }, cts.Token);
-                    return exe;
-                }
-                catch (OperationCanceledException)
-                {
-                    SetStatus("Day8 NUI stopped (it continues next time); joining without HTML screens.");
-                    return null;
-                }
-                catch (Exception e)
-                {
-                    SetStatus("Day8 NUI could not be downloaded (" + e.Message + "); joining without HTML screens.", warn: true);
-                    return NuiPackage.NewestInstalled();
-                }
-            }
-            finally { _details.Children.Remove(box); }
+            if (!task.IsCompleted) SetStatus("Updating Day8 NUI…", busyIndicator: true);
+            var exe = await task;
+            _nuiProgress = null;
+            if (exe == null) SetStatus("Day8 NUI could not be downloaded. Check your internet connection and press Play again.", warn: true);
+            return exe;
         }
 
         private void SetBusy(bool busy)
