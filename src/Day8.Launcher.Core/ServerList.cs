@@ -32,6 +32,8 @@ namespace Day8.Launcher
         [JsonPropertyName("hud")] public string Hud { get; set; }
         /// <summary>"none" when the server switched off the game's gameplay windows (day8_menus).</summary>
         [JsonPropertyName("menus")] public string Menus { get; set; }
+        /// <summary>The server's Day8Core release channel (stable or development).</summary>
+        [JsonPropertyName("channel")] public string Channel { get; set; }
 
         /// <summary>Game arguments that carry this server's UI choice to Day8Core.</summary>
         public List<string> UiArgs()
@@ -39,6 +41,8 @@ namespace Day8.Launcher
             var a = new List<string>();
             if (Hud == "none") a.Add("-day8hud=none");
             if (Menus == "none") a.Add("-day8menus=none");
+            // Day8Core compares it with its own version and warns on the loading screen when they differ.
+            if (!string.IsNullOrEmpty(Day8Version)) a.Add("-day8serverversion=" + Day8Version);
             return a;
         }
         [JsonPropertyName("contentUrl")] public string ContentUrl { get; set; }

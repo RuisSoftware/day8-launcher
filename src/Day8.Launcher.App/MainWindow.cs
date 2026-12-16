@@ -528,6 +528,17 @@ namespace Day8.Launcher.App
 
             SetBusy(true);
             SetStatus(ip == null ? "Starting 7 Days to Die…" : $"Starting 7 Days to Die and connecting to {address}…", busyIndicator: true);
+            // The list may be hours old: the server can have restarted with another Day8Core or new files since.
+            if (server != null && !string.IsNullOrEmpty(server.Id))
+            {
+                try
+                {
+                    var fresh = (await ServerList.FetchAsync(_settings.MasterUrl)).FirstOrDefault(x => x.Id == server.Id);
+                    if (fresh != null) server = fresh;
+                }
+                catch (Exception e) { LauncherLog.Write("join: could not refresh the server entry (" + e.Message + "); using the listed one"); }
+                LauncherLog.Write($"join {server.Id} {server.Name}: Day8Core {server.Day8Version ?? "?"} ({server.Channel ?? "?"}), files {server.ContentHash ?? "-"}");
+            }
             try
             {
                 var start = _game;
@@ -535,7 +546,7 @@ namespace Day8.Launcher.App
                 var extraArgs = server?.UiArgs() ?? new List<string>();
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
-                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version);
+                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version, server?.Channel);
                     var modDirs = new List<string>();
                     loadscreen = null;
                     if (server != null && !string.IsNullOrEmpty(server.ContentUrl))

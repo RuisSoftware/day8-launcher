@@ -48,7 +48,7 @@ namespace Day8.Launcher
         }
 
         /// <summary>Makes sure the cached Day8Core release is current (download + SHA-256 check). Returns its folder.</summary>
-        public static async Task<(string dir, string version)> EnsureDay8Core(Action<string> status = null, string wantedVersion = null)
+        public static async Task<(string dir, string version)> EnsureDay8Core(Action<string> status = null, string wantedVersion = null, string serverChannel = null)
         {
             Directory.CreateDirectory(ModCacheDir());
             wantedVersion = Normalize(wantedVersion);
@@ -62,14 +62,22 @@ namespace Day8.Launcher
             }
             using var doc = JsonDocument.Parse(json);
             // The server's own Day8Core version, so client and server always match; newest when unknown.
-            var version = wantedVersion ?? doc.RootElement.GetProperty("latest").GetString();
+            // Unknown: the newest on the server's channel (development servers run development builds), else stable.
+            string ChannelVersion()
+            {
+                if (serverChannel != null && doc.RootElement.TryGetProperty("channels", out var chs) && chs.TryGetProperty(serverChannel, out var cv) && cv.ValueKind == JsonValueKind.String)
+                    return cv.GetString();
+                return doc.RootElement.GetProperty("latest").GetString();
+            }
+            var version = wantedVersion ?? ChannelVersion();
             var entry = doc.RootElement.GetProperty("versions").EnumerateArray().FirstOrDefault(v => v.GetProperty("version").GetString() == version);
             if (entry.ValueKind == JsonValueKind.Undefined)
             {
-                status?.Invoke($"Day8Core {version} (the server's version) is not in the release channel; using the newest");
-                version = doc.RootElement.GetProperty("latest").GetString();
+                version = ChannelVersion();
+                status?.Invoke($"Day8Core {wantedVersion} (the server's version) is not in the release channel; using {version}");
                 entry = doc.RootElement.GetProperty("versions").EnumerateArray().First(v => v.GetProperty("version").GetString() == version);
             }
+            LauncherLog.Write($"Day8Core: server runs {wantedVersion ?? "an unknown version"} (channel {serverChannel ?? "?"}); using {version}");
             var file = entry.GetProperty("file").GetString();
             var sha = entry.GetProperty("sha256").GetString();
             var target = Path.Combine(ModCacheDir(), "Day8Core-" + version);

@@ -181,7 +181,7 @@ internal static class Program
         SyncResult content = new SyncResult();
         if (!allMods && Day8Profile.Supported && g.GameExe != null)
         {
-            var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine, server?.Day8Version);
+            var (coreDir, ver) = await Day8Profile.EnsureDay8Core(Console.WriteLine, server?.Day8Version, server?.Channel);
             content = server == null || dryRun ? new SyncResult() : await SyncWithConsole(server);
             g = Day8Profile.Prepare(g, coreDir, content.ModDirs, out var active);
             Console.WriteLine($"Day8 mod profile: {string.Join(", ", active)} (Day8Core {ver}); your own mods stay off. Use --all-mods to load them.");
