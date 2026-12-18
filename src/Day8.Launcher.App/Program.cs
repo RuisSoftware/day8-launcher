@@ -21,7 +21,7 @@ namespace Day8.Launcher.App
             try
             {
                 var shot = Array.IndexOf(args, "--screenshot");
-                if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings"));
+                if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings") ? "settings" : args.Contains("--servers") ? "servers" : "home");
                 BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
                 LauncherLog.Write("closed normally");
                 return 0;
@@ -44,7 +44,7 @@ namespace Day8.Launcher.App
         }
 
         /// <summary>Renders the window off-screen to a PNG (for docs and checks), without opening anything on the desktop.</summary>
-        private static int Screenshot(string path, bool settings)
+        private static int Screenshot(string path, string view)
         {
             AppBuilder.Configure<App>().UseSkia().WithInterFont()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
@@ -53,7 +53,8 @@ namespace Day8.Launcher.App
             w.Show();
             var until = DateTime.UtcNow.AddSeconds(12);
             while (!w.Loaded && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Task.Delay(50).Wait(); }
-            if (settings) w.ShowSettings();
+            if (view == "settings") w.ShowSettings();
+            else if (view == "servers") w.ShowBrowser();
             for (int i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
             var frame = w.CaptureRenderedFrame();
             frame?.Save(path);

@@ -187,7 +187,7 @@ namespace Day8.Launcher
         }
 
         /// <summary>Keeps the current and the previous version (rollback); removes older ones and stray parts.</summary>
-        private static void Cleanup(string current)
+        public static void Cleanup(string current)
         {
             var dirs = Directory.GetDirectories(Root())
                 .Where(d => System.IO.File.Exists(Path.Combine(d, ".sha256")))

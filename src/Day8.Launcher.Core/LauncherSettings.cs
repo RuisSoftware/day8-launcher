@@ -21,6 +21,36 @@ namespace Day8.Launcher
         /// <summary>Which launcher builds to update to: stable (default, tested releases) or development (newest, less tested).</summary>
         public string UpdateChannel { get; set; } = "stable";
 
+        /// <summary>Open maximised (the full-screen client); false opens a normal window.</summary>
+        public bool StartMaximized { get; set; } = true;
+        /// <summary>Server ids the player starred.</summary>
+        public List<string> Favorites { get; set; } = new List<string>();
+        /// <summary>Servers the player joined, newest first.</summary>
+        public List<HistoryEntry> History { get; set; } = new List<HistoryEntry>();
+
+        public sealed class HistoryEntry
+        {
+            public string Id { get; set; }
+            public string Name { get; set; }
+            public string Address { get; set; }
+            public DateTime When { get; set; }
+        }
+
+        public bool IsFavorite(string id) => !string.IsNullOrEmpty(id) && Favorites.Contains(id);
+
+        public void ToggleFavorite(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            if (!Favorites.Remove(id)) Favorites.Add(id);
+        }
+
+        public void RememberJoin(string id, string name, string address)
+        {
+            History.RemoveAll(h => (id != null && h.Id == id) || h.Address == address);
+            History.Insert(0, new HistoryEntry { Id = id, Name = name, Address = address, When = DateTime.UtcNow });
+            if (History.Count > 30) History = History.Take(30).ToList();
+        }
+
         public static string FilePath()
         {
             var dir = GameInstall.IsWindows

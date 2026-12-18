@@ -51,7 +51,22 @@ namespace Day8.Launcher.App
         private readonly ProgressBar _progress = new ProgressBar { IsIndeterminate = true, Width = 140, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         private readonly Button _startAnyway = new Button { Content = "Start anyway", IsVisible = false };
         private readonly ContentControl _main = new ContentControl();
-        private Control _browserView, _settingsView;
+        private Control _browserView, _settingsView, _homeView;
+        private readonly ContentControl _homeSlot = new ContentControl();
+        private readonly List<Button> _navButtons = new List<Button>();
+        private string _view = "home";
+        // Server list: which tab, filters and sort order
+        private string _tab = "all";
+        private readonly List<Button> _tabButtons = new List<Button>();
+        private readonly CheckBox _hideEmpty = new CheckBox { Content = "Hide empty" };
+        private readonly CheckBox _hideFull = new CheckBox { Content = "Hide full" };
+        private readonly ComboBox _lang = new ComboBox { MinWidth = 150 };
+        private readonly WrapPanel _tagsPanel = new WrapPanel();
+        private readonly HashSet<string> _tagFilter = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private string _sort = "players";
+        private bool _sortDesc = true;
+        private readonly Grid _colHead = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,90,80,70"), Margin = new Thickness(12, 0, 12, 4) };
+        private bool _filling;
         private readonly List<Button> _playButtons = new List<Button>();
         private string _pendingAfterWarning;
 
@@ -71,7 +86,9 @@ namespace Day8.Launcher.App
 
             _browserView = BuildBrowser();
             _settingsView = new Border();
-            _main.Content = _browserView;
+            _homeView = new ScrollViewer { Content = _homeSlot };
+            _main.Content = _homeView;
+            if (_settings.StartMaximized) WindowState = WindowState.Maximized;
 
             var root = new DockPanel();
             var top = BuildTopBar(); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
@@ -80,12 +97,22 @@ namespace Day8.Launcher.App
             Content = root;
 
             _search.TextChanged += (_, __) => FillList();
+            _hideEmpty.IsCheckedChanged += (_, __) => FillList();
+            _hideFull.IsCheckedChanged += (_, __) => FillList();
+            _lang.SelectionChanged += (_, __) => { if (!_filling) FillList(); };
             _list.SelectionChanged += (_, __) => { _selected = _list.SelectedItem as Day8Server; ShowDetails(); };
             _startAnyway.Click += async (_, __) => { _startAnyway.IsVisible = false; await Launch(_pendingAfterWarning, force: true, server: _selected?.Address == _pendingAfterWarning ? _selected : null); };
-            Opened += async (_, __) => { LauncherLog.Write("window opened"); _ = UpdateNui(); await Refresh(); };
+            Opened += async (_, __) =>
+            {
+                LauncherLog.Write("window opened");
+                _ = UpdateNui().ContinueWith(_ => Housekeeping.CleanOldVersions());
+                await Refresh();
+            };
             Dispatcher.UIThread.UnhandledException += (_, e) => { LauncherLog.Write("UI error: " + e.Exception); SetStatus("Something went wrong: " + e.Exception.Message + " (see launcher.log)", warn: true); e.Handled = true; };
             if (!IsVisible) Dispatcher.UIThread.Post(async () => await Refresh());
             ShowDetails();
+            BuildHome();
+            Navigate("home");
         }
 
         // ---------------------------------------------------------------- layout
@@ -110,8 +137,16 @@ namespace Day8.Launcher.App
 
             var refresh = new Button { Content = "Refresh" };
             refresh.Click += async (_, __) => await Refresh();
-            var settings = new Button { Content = "Settings" };
-            settings.Click += (_, __) => { if (_main.Content == _settingsView) ShowBrowser(); else ShowSettings(); };
+
+            var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 0, 0) };
+            foreach (var (key, label) in new[] { ("home", "Home"), ("servers", "Servers"), ("settings", "Settings") })
+            {
+                var b = new Button { Content = label, Tag = key, FontFamily = Heading, FontSize = 16, FontWeight = FontWeight.SemiBold, Background = Brushes.Transparent, Padding = new Thickness(14, 8), CornerRadius = new CornerRadius(0), BorderThickness = new Thickness(0, 0, 0, 2) };
+                b.Click += (_, __) => Navigate(key);
+                _navButtons.Add(b);
+                nav.Children.Add(b);
+            }
+            brand.Children.Add(nav);
 
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             _updateButton.Click += (_, __) =>
@@ -120,7 +155,7 @@ namespace Day8.Launcher.App
                 SelfUpdate.Restart(Environment.GetCommandLineArgs().Skip(1).ToArray());
                 Environment.Exit(0);
             };
-            right.Children.Add(_updateButton); right.Children.Add(_setupStatus); right.Children.Add(refresh); right.Children.Add(settings);
+            right.Children.Add(_updateButton); right.Children.Add(_setupStatus); right.Children.Add(refresh);
 
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             g.Children.Add(brand);
@@ -132,17 +167,38 @@ namespace Day8.Launcher.App
         {
             _list.ItemTemplate = new FuncDataTemplate<Day8Server>((s, _) => ServerRow(s), supportsRecycling: false);
 
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var (key, label) in new[] { ("all", "All servers"), ("fav", "★ Favourites"), ("history", "History") })
+            {
+                var b = new Button { Content = label, Tag = key, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(0), BorderThickness = new Thickness(0, 0, 0, 2) };
+                b.Click += (_, __) => { _tab = key; StyleTabs(); FillList(); };
+                _tabButtons.Add(b); tabs.Children.Add(b);
+            }
             var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 8) };
-            head.Children.Add(new TextBlock { Text = "Servers", FontSize = 20, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(tabs);
             Grid.SetColumn(_search, 1); head.Children.Add(_search);
 
-            var colHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,90,70"), Margin = new Thickness(12, 0, 12, 4) };
-            colHead.Children.Add(Small("NAME"));
-            var p = Small("PLAYERS"); Grid.SetColumn(p, 1); colHead.Children.Add(p);
-            var pi = Small("PING"); Grid.SetColumn(pi, 2); colHead.Children.Add(pi);
+            var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(0, 0, 0, 6) };
+            filters.Children.Add(_hideEmpty); filters.Children.Add(_hideFull);
+            filters.Children.Add(new TextBlock { Text = "Language", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center });
+            filters.Children.Add(_lang);
+            var filterBox = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 8) };
+            filterBox.Children.Add(filters);
+            filterBox.Children.Add(_tagsPanel);
+
+            void SortHead(int col, string text, string key)
+            {
+                var b = new Button { Content = text, Tag = key, Background = Brushes.Transparent, Padding = new Thickness(0), FontSize = 11, Foreground = Muted, BorderThickness = new Thickness(0) };
+                b.Click += (_, __) => { if (_sort == key) _sortDesc = !_sortDesc; else { _sort = key; _sortDesc = key != "name"; } FillList(); };
+                Grid.SetColumn(b, col); _colHead.Children.Add(b);
+            }
+            SortHead(1, "NAME", "name"); SortHead(2, "LANGUAGE", "lang"); SortHead(3, "PLAYERS", "players"); SortHead(4, "PING", "ping");
+            var colHead = _colHead;
+            StyleTabs();
 
             var left = new DockPanel { Margin = new Thickness(20, 16, 10, 12) };
             DockPanel.SetDock(head, Dock.Top); left.Children.Add(head);
+            DockPanel.SetDock(filterBox, Dock.Top); left.Children.Add(filterBox);
             DockPanel.SetDock(colHead, Dock.Top); left.Children.Add(colHead);
             DockPanel.SetDock(_listInfo, Dock.Bottom); left.Children.Add(_listInfo);
             left.Children.Add(new Border { Child = _list, Background = Panel, CornerRadius = new CornerRadius(2), BorderBrush = Line, BorderThickness = new Thickness(1) });
@@ -191,17 +247,25 @@ namespace Day8.Launcher.App
         private Control ServerRow(Day8Server s)
         {
             if (s == null) return new TextBlock();
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,90,70"), Margin = new Thickness(2, 4) };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,90,80,70"), Margin = new Thickness(2, 4) };
+            var fav = _settings.IsFavorite(s.Id);
+            var star = new Button { Content = fav ? "★" : "☆", Foreground = fav ? Accent : Muted, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(4, 0), FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(star, fav ? "Remove from favourites" : "Add to favourites");
+            star.Click += (_, e) => { _settings.ToggleFavorite(s.Id); try { _settings.Save(); } catch { } FillList(); e.Handled = true; };
+            g.Children.Add(star);
             var name = new StackPanel();
             name.Children.Add(new TextBlock { Text = s.Name, FontWeight = FontWeight.SemiBold, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis });
-            var sub = string.Join("  ·  ", new[] { string.Join(", ", s.Tags ?? new List<string>()), s.Locale, s.World }.Where(x => !string.IsNullOrEmpty(x)));
+            var sub = string.Join("  ·  ", new[] { string.Join(", ", s.Tags ?? new List<string>()), s.World }.Where(x => !string.IsNullOrEmpty(x)));
             name.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis });
-            g.Children.Add(name);
-            var players = new TextBlock { Text = $"{s.Players}/{s.MaxPlayers}", Foreground = Fg, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(players, 1); g.Children.Add(players);
+            Grid.SetColumn(name, 1); g.Children.Add(name);
+            var lang = new TextBlock { Text = s.Locale ?? "–", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
+            Grid.SetColumn(lang, 2); g.Children.Add(lang);
+            var full = s.MaxPlayers > 0 && s.Players >= s.MaxPlayers;
+            var players = new TextBlock { Text = $"{s.Players}/{s.MaxPlayers}", Foreground = full ? Warn : Fg, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(players, 3); g.Children.Add(players);
             var ping = new TextBlock { Text = s.PingMs.HasValue ? $"{s.PingMs} ms" : "–", VerticalAlignment = VerticalAlignment.Center,
                                        Foreground = !s.PingMs.HasValue ? Muted : s.PingMs < 80 ? Good : s.PingMs < 160 ? Fg : Warn };
-            Grid.SetColumn(ping, 2); g.Children.Add(ping);
+            Grid.SetColumn(ping, 4); g.Children.Add(ping);
             return g;
         }
 
@@ -217,7 +281,13 @@ namespace Day8.Launcher.App
                 _details.Children.Add(new TextBlock { Text = "Day8 servers run sandboxed Lua resources: roleplay, jobs, minigames. The launcher installs what a server needs and starts 7 Days to Die for you.", TextWrapping = TextWrapping.Wrap, Foreground = Muted });
                 return;
             }
-            _details.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+            var fav = _settings.IsFavorite(s.Id);
+            var favBtn = new Button { Content = fav ? "★ Favourite" : "☆ Add to favourites", Foreground = fav ? Accent : Fg, FontSize = 12, Padding = new Thickness(10, 4) };
+            favBtn.Click += (_, __) => { _settings.ToggleFavorite(s.Id); try { _settings.Save(); } catch { } FillList(); ShowDetails(); };
+            var title = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            title.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+            Grid.SetColumn(favBtn, 1); favBtn.VerticalAlignment = VerticalAlignment.Top; title.Children.Add(favBtn);
+            _details.Children.Add(title);
             if (!string.IsNullOrEmpty(s.Description))
                 _details.Children.Add(new TextBlock { Text = s.Description, TextWrapping = TextWrapping.Wrap, Foreground = Muted });
 
@@ -330,12 +400,149 @@ namespace Day8.Launcher.App
 
         // ---------------------------------------------------------------- settings
 
-        public void ShowBrowser() => _main.Content = _browserView;
+        public void ShowBrowser() => Navigate("servers");
 
-        public void ShowSettings()
+        public void ShowSettings() => Navigate("settings");
+
+        private void Navigate(string view)
         {
-            _settingsView = BuildSettings();
-            _main.Content = _settingsView;
+            _view = view;
+            if (view == "settings") { _settingsView = BuildSettings(); _main.Content = _settingsView; }
+            else if (view == "servers") _main.Content = _browserView;
+            else { BuildHome(); _main.Content = _homeView; }
+            foreach (var b in _navButtons)
+            {
+                var on = (string)b.Tag == view;
+                b.Foreground = on ? Fg : Muted;
+                b.BorderBrush = on ? Accent : Brushes.Transparent;
+            }
+        }
+
+        private void StyleTabs()
+        {
+            foreach (var b in _tabButtons)
+            {
+                var on = (string)b.Tag == _tab;
+                b.Background = on ? Brush.Parse("#2a1d16") : Brushes.Transparent;
+                b.Foreground = on ? Fg : Muted;
+                b.BorderBrush = on ? Accent : Brushes.Transparent;
+            }
+        }
+
+        // ---------------------------------------------------------------- home
+
+        private void BuildHome()
+        {
+            var page = new StackPanel { Spacing = 18, Margin = new Thickness(28, 22), MaxWidth = 1280, HorizontalAlignment = HorizontalAlignment.Left };
+            Day8Server Find(LauncherSettings.HistoryEntry h) => _servers.FirstOrDefault(x => x.Id == h.Id) ?? _servers.FirstOrDefault(x => x.Address == h.Address);
+
+            // Continue: the last server played
+            var last = _settings.History.FirstOrDefault();
+            var lastServer = last != null ? Find(last) : null;
+            if (last != null)
+            {
+                var info = new StackPanel { Spacing = 4 };
+                info.Children.Add(new TextBlock { Text = "CONTINUE PLAYING", FontSize = 11, Foreground = Accent, FontWeight = FontWeight.SemiBold });
+                info.Children.Add(new TextBlock { Text = lastServer?.Name ?? last.Name ?? last.Address, FontSize = 28, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+                info.Children.Add(new TextBlock { Text = (lastServer != null ? $"{lastServer.Players}/{lastServer.MaxPlayers} players  ·  {lastServer.World}  ·  " : "offline right now  ·  ") + "played " + Ago(last.When), Foreground = Muted });
+                if (!string.IsNullOrEmpty(lastServer?.Description)) info.Children.Add(new TextBlock { Text = lastServer.Description, Foreground = Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 720 });
+                var join = new Button { Content = "JOIN", FontSize = 18, FontWeight = FontWeight.Bold, FontFamily = Heading, Background = Accent, Foreground = Brushes.White, Padding = new Thickness(36, 12), CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !_busy && (lastServer != null || last.Address != null), Tag = "play" };
+                join.Click += async (_, __) => { if (lastServer != null) { _selected = lastServer; await Launch(lastServer.Address, false, lastServer); } else await Launch(last.Address, false); };
+                _playButtons.Add(join);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                row.Children.Add(info); Grid.SetColumn(join, 1); row.Children.Add(join);
+                page.Children.Add(Card(row, accentEdge: true));
+            }
+
+            // Popular servers
+            var popular = _servers.Where(x => !(lastServer != null && x.Id == lastServer.Id)).OrderByDescending(x => x.Players).ThenBy(x => x.PingMs ?? 9999).Take(3).ToList();
+            if (popular.Count > 0)
+            {
+                page.Children.Add(Heading2(last == null ? "Servers to play" : "Popular servers"));
+                var grid = new Avalonia.Controls.Primitives.UniformGrid { Columns = 3 };
+                foreach (var srv in popular)
+                {
+                    var c = new StackPanel { Spacing = 4 };
+                    c.Children.Add(new TextBlock { Text = srv.Name, FontSize = 17, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis });
+                    c.Children.Add(new TextBlock { Text = $"{srv.Players}/{srv.MaxPlayers} players  ·  {srv.Locale}", Foreground = Muted, FontSize = 12 });
+                    c.Children.Add(new TextBlock { Text = srv.Description ?? "", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxHeight = 48, TextTrimming = TextTrimming.WordEllipsis });
+                    var b = new Button { Content = "View", Margin = new Thickness(0, 6, 0, 0) };
+                    var target = srv;
+                    b.Click += (_, __) => { _selected = target; _settings.LastServerId = target.Id; Navigate("servers"); FillList(); };
+                    c.Children.Add(b);
+                    grid.Children.Add(new Border { Child = Card(c), Margin = new Thickness(0, 0, 12, 0) });
+                }
+                page.Children.Add(grid);
+            }
+            else if (_servers.Count == 0)
+                page.Children.Add(new TextBlock { Text = Loaded ? "No Day8 servers online right now." : "Loading the server list…", Foreground = Muted });
+
+            // Recently played
+            var recent = _settings.History.Skip(1).Take(5).ToList();
+            if (recent.Count > 0)
+            {
+                page.Children.Add(Heading2("Recently played"));
+                var list = new StackPanel { Spacing = 6 };
+                foreach (var h in recent)
+                {
+                    var srv = Find(h);
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+                    row.Children.Add(new TextBlock { Text = srv?.Name ?? h.Name ?? h.Address, Foreground = Fg, VerticalAlignment = VerticalAlignment.Center });
+                    var when = new TextBlock { Text = (srv != null ? $"{srv.Players}/{srv.MaxPlayers}  ·  " : "offline  ·  ") + Ago(h.When), Foreground = Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) };
+                    Grid.SetColumn(when, 1); row.Children.Add(when);
+                    var b = new Button { Content = "Join", IsEnabled = !_busy, Tag = "play" };
+                    b.Click += async (_, __) => { if (srv != null) { _selected = srv; await Launch(srv.Address, false, srv); } else await Launch(h.Address, false); };
+                    _playButtons.Add(b);
+                    Grid.SetColumn(b, 2); row.Children.Add(b);
+                    list.Children.Add(new Border { Child = row, Background = Panel, Padding = new Thickness(12, 8), BorderBrush = Line, BorderThickness = new Thickness(1) });
+                }
+                page.Children.Add(list);
+            }
+
+            // Make your own
+            page.Children.Add(Heading2("Build with Day8"));
+            var tiles = new Avalonia.Controls.Primitives.UniformGrid { Columns = 4 };
+            foreach (var (t, d, url) in new[]
+            {
+                ("Host a server", "Run your own Day8 server: plain 7 Days to Die, or with resources.", "https://day8.steelhullstudio.nl/docs/#server"),
+                ("Write resources", "Lua, HTML and JavaScript, with natives for every game system.", "https://day8.steelhullstudio.nl/docs/"),
+                ("Resource directory", "Frameworks, databases and loading screens to start from.", "https://day8.steelhullstudio.nl/resources/"),
+                ("API reference", "Every native and event, with examples.", "https://day8.steelhullstudio.nl/docs/api/"),
+            })
+            {
+                var c = new StackPanel { Spacing = 4 };
+                c.Children.Add(new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg });
+                c.Children.Add(new TextBlock { Text = d, Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+                var b = new Button { Content = "Open", Margin = new Thickness(0, 6, 0, 0) };
+                var link = url;
+                b.Click += (_, __) => OpenUrl(link);
+                c.Children.Add(b);
+                tiles.Children.Add(new Border { Child = Card(c), Margin = new Thickness(0, 0, 12, 0) });
+            }
+            page.Children.Add(tiles);
+            _homeSlot.Content = page;
+        }
+
+        private static Control Heading2(string text) => new TextBlock { Text = text, FontSize = 18, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, Margin = new Thickness(0, 6, 0, 0) };
+
+        private static Control Card(Control child, bool accentEdge = false) => new Border
+        {
+            Child = child, Background = Panel, Padding = new Thickness(18, 16), BorderBrush = accentEdge ? Accent : Line,
+            BorderThickness = accentEdge ? new Thickness(3, 1, 1, 1) : new Thickness(1), CornerRadius = new CornerRadius(2),
+        };
+
+        private static string Ago(DateTime utc)
+        {
+            var d = DateTime.UtcNow - utc;
+            if (d.TotalMinutes < 2) return "just now";
+            if (d.TotalHours < 1) return $"{(int)d.TotalMinutes} minutes ago";
+            if (d.TotalDays < 1) return $"{(int)d.TotalHours} hour{((int)d.TotalHours == 1 ? "" : "s")} ago";
+            return $"{(int)d.TotalDays} day{((int)d.TotalDays == 1 ? "" : "s")} ago";
+        }
+
+        private static void OpenUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(GameInstall.IsWindows ? "explorer" : "xdg-open", url) { UseShellExecute = false }); } catch { }
         }
 
         private Control BuildSettings()
@@ -368,6 +575,8 @@ namespace Day8.Launcher.App
             form.Children.Add(day8Only);
             var devChannel = new CheckBox { Content = "Development updates: get new launcher builds before they are released (less tested)", IsChecked = SelfUpdate.NormalizeChannel(_settings.UpdateChannel) == "development" };
             form.Children.Add(devChannel);
+            var maximized = new CheckBox { Content = "Open the launcher full size (maximised)", IsChecked = _settings.StartMaximized };
+            form.Children.Add(maximized);
             var own = Day8Profile.PlayerMods(g);
             form.Children.Add(new TextBlock { Text = own.Count == 0 ? "No mods in your game folder." : "Mods in your game folder: " + string.Join(", ", own), Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
 
@@ -380,6 +589,7 @@ namespace Day8.Launcher.App
                 _settings.ProtonOverride = proton.SelectedIndex > 0 ? protons[proton.SelectedIndex - 1].path : null;
                 _settings.Day8ModsOnly = day8Only.IsChecked == true;
                 _settings.UpdateChannel = devChannel.IsChecked == true ? "development" : "stable";
+                _settings.StartMaximized = maximized.IsChecked == true;
                 _settings.Save();
                 ShowBrowser();
                 await Refresh();
@@ -391,6 +601,36 @@ namespace Day8.Launcher.App
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 16, 0, 0) };
             buttons.Children.Add(save); buttons.Children.Add(back); buttons.Children.Add(logs);
             form.Children.Add(buttons);
+
+            form.Children.Add(new TextBlock { Text = "Storage", FontSize = 16, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, Margin = new Thickness(0, 24, 0, 0) });
+            var usageText = new TextBlock { Text = "Measuring…", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            form.Children.Add(usageText);
+            void ShowUsage() => Task.Run(Housekeeping.Measure).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+            {
+                var u = t.Result;
+                usageText.Text = $"Day8 keeps {ContentSync.FormatSize(u.Total)} in {Day8Profile.DataDir()}: Day8 NUI {ContentSync.FormatSize(u.Nui)} ({u.NuiVersions} version(s)), " +
+                                 $"Day8Core {ContentSync.FormatSize(u.Day8Core)} ({u.Day8CoreVersions} version(s)), downloaded server files {ContentSync.FormatSize(u.Downloads)}. " +
+                                 "Older Day8 NUI and Day8Core versions are removed by themselves; the newest NUI and the one before it stay.";
+            }));
+            ShowUsage();
+            var cleanOld = new Button { Content = "Remove old versions now" };
+            cleanOld.Click += async (_, __) =>
+            {
+                cleanOld.IsEnabled = false;
+                var freed = await Task.Run(Housekeeping.CleanOldVersions);
+                SetStatus(GameStarter.AlreadyRunning() ? "Close 7 Days to Die first: a running game may still use an older version." : $"Freed {ContentSync.FormatSize(freed)}.");
+                ShowUsage(); cleanOld.IsEnabled = true;
+            };
+            var clearDl = new Button { Content = "Clear downloaded server files" };
+            ToolTip.SetTip(clearDl, "Servers download what they need again on your next join.");
+            clearDl.Click += async (_, __) =>
+            {
+                clearDl.IsEnabled = false;
+                var freed = await Task.Run(Housekeeping.ClearDownloads);
+                SetStatus(GameStarter.AlreadyRunning() ? "Close 7 Days to Die first." : $"Freed {ContentSync.FormatSize(freed)}. Servers download their files again when you join.");
+                ShowUsage(); clearDl.IsEnabled = true;
+            };
+            form.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { cleanOld, clearDl } });
 
             form.Children.Add(new TextBlock { Text = "About", FontSize = 16, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, Margin = new Thickness(0, 24, 0, 0) });
             form.Children.Add(new TextBlock
@@ -483,15 +723,87 @@ namespace Day8.Launcher.App
 
         private void FillList()
         {
-            var q = (_search.Text ?? "").Trim().ToLowerInvariant();
-            var shown = _servers.Where(s => q.Length == 0 ||
-                    (s.Name ?? "").ToLowerInvariant().Contains(q) || (s.Description ?? "").ToLowerInvariant().Contains(q) ||
-                    (s.Locale ?? "").ToLowerInvariant().Contains(q) || (s.Tags ?? new List<string>()).Any(t => t.ToLowerInvariant().Contains(q)))
-                .OrderByDescending(s => s.Players).ThenBy(s => s.PingMs ?? 9999).ToList();
-            var keep = _selected?.Id ?? _settings.LastServerId;
-            _list.ItemsSource = shown;
-            _list.SelectedItem = shown.FirstOrDefault(s => s.Id == keep) ?? shown.FirstOrDefault();
-            _listInfo.Text = _servers.Count == 0 ? "No Day8 servers online right now." : $"{shown.Count} of {_servers.Count} server(s)";
+            _filling = true;
+            try
+            {
+                IEnumerable<Day8Server> pool = _servers;
+                if (_tab == "fav") pool = pool.Where(x => _settings.IsFavorite(x.Id));
+                else if (_tab == "history")
+                {
+                    var order = _settings.History.Select((h, i) => (h, i)).ToList();
+                    int Rank(Day8Server x) { var hit = order.FirstOrDefault(o => o.h.Id == x.Id || o.h.Address == x.Address); return hit.h == null ? int.MaxValue : hit.i; }
+                    pool = pool.Where(x => Rank(x) != int.MaxValue).OrderBy(Rank);
+                }
+
+                // Languages and tags offered are those of the servers in this tab.
+                var poolList = pool.ToList();
+                var langs = poolList.Select(x => x.Locale).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+                var chosenLang = _lang.SelectedItem as string;
+                _lang.ItemsSource = new[] { "All languages" }.Concat(langs).ToList();
+                _lang.SelectedItem = chosenLang != null && langs.Contains(chosenLang) ? chosenLang : "All languages";
+                var lang = _lang.SelectedItem as string;
+
+                var q = (_search.Text ?? "").Trim();
+                System.Text.RegularExpressions.Regex rx = null;
+                if (q.Length > 2 && q.StartsWith("/") && q.EndsWith("/"))
+                    try { rx = new System.Text.RegularExpressions.Regex(q.Substring(1, q.Length - 2), System.Text.RegularExpressions.RegexOptions.IgnoreCase); } catch { }
+                bool Match(Day8Server x)
+                {
+                    if (q.Length == 0) return true;
+                    var hay = string.Join(" ", new[] { x.Name, x.Description, x.Locale, x.World }.Concat(x.Tags ?? new List<string>()).Where(t => t != null));
+                    return rx != null ? rx.IsMatch(hay) : hay.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+                var filtered = poolList.Where(x =>
+                    Match(x) &&
+                    !(_hideEmpty.IsChecked == true && x.Players == 0) &&
+                    !(_hideFull.IsChecked == true && x.MaxPlayers > 0 && x.Players >= x.MaxPlayers) &&
+                    (lang == null || lang == "All languages" || string.Equals(x.Locale, lang, StringComparison.OrdinalIgnoreCase))).ToList();
+
+                // Tag chips with counts (of the servers that pass the other filters); a chosen tag narrows the list.
+                var counts = filtered.SelectMany(x => (x.Tags ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase))
+                    .GroupBy(t => t.ToLowerInvariant()).Select(gr => (tag: gr.Key, n: gr.Count())).OrderByDescending(t => t.n).ThenBy(t => t.tag).Take(16).ToList();
+                _tagFilter.RemoveWhere(t => counts.All(c => c.tag != t));
+                _tagsPanel.Children.Clear();
+                foreach (var (tag, n) in counts)
+                {
+                    var on = _tagFilter.Contains(tag);
+                    var chip = new Button { Content = $"{tag}  {n}", FontSize = 12, Padding = new Thickness(9, 3), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(2),
+                                            Background = on ? Accent : Brush.Parse("#211a16"), Foreground = on ? Brushes.White : Fg };
+                    var t = tag;
+                    chip.Click += (_, __) => { if (!_tagFilter.Remove(t)) _tagFilter.Add(t); FillList(); };
+                    _tagsPanel.Children.Add(chip);
+                }
+                if (_tagFilter.Count > 0)
+                    filtered = filtered.Where(x => _tagFilter.All(t => (x.Tags ?? new List<string>()).Any(xt => string.Equals(xt, t, StringComparison.OrdinalIgnoreCase)))).ToList();
+
+                IEnumerable<Day8Server> sorted = filtered;
+                if (_tab != "history")
+                    sorted = _sort switch
+                    {
+                        "name" => _sortDesc ? filtered.OrderByDescending(x => x.Name) : filtered.OrderBy(x => x.Name),
+                        "lang" => _sortDesc ? filtered.OrderByDescending(x => x.Locale) : filtered.OrderBy(x => x.Locale),
+                        "ping" => _sortDesc ? filtered.OrderByDescending(x => x.PingMs ?? 9999) : filtered.OrderBy(x => x.PingMs ?? 9999),
+                        _ => _sortDesc ? filtered.OrderByDescending(x => x.Players).ThenBy(x => x.PingMs ?? 9999) : filtered.OrderBy(x => x.Players),
+                    };
+                var shown = sorted.ToList();
+                foreach (var b in _colHead.Children.OfType<Button>())
+                {
+                    var key = (string)b.Tag;
+                    var label = key switch { "name" => "NAME", "lang" => "LANGUAGE", "ping" => "PING", _ => "PLAYERS" };
+                    b.Content = key == _sort && _tab != "history" ? label + (_sortDesc ? " ▾" : " ▴") : label;
+                    b.Foreground = key == _sort ? Fg : Muted;
+                }
+
+                var keep = _selected?.Id ?? _settings.LastServerId;
+                _list.ItemsSource = shown;
+                _list.SelectedItem = shown.FirstOrDefault(x => x.Id == keep) ?? shown.FirstOrDefault();
+                _listInfo.Text = _servers.Count == 0 ? "No Day8 servers online right now."
+                    : _tab == "fav" && poolList.Count == 0 ? "No favourites yet: click the star of a server."
+                    : _tab == "history" && poolList.Count == 0 ? "You have not joined a listed server yet."
+                    : $"{shown.Count} of {_servers.Count} server(s)";
+            }
+            finally { _filling = false; }
+            if (_view == "home") BuildHome();
         }
 
         // ---------------------------------------------------------------- launching
@@ -524,6 +836,7 @@ namespace Day8.Launcher.App
 
             if (_selected != null && address == _selected.Address) _settings.LastServerId = _selected.Id;
             else if (!string.IsNullOrEmpty(address)) _settings.RememberDirect(address);
+            if (!string.IsNullOrEmpty(address)) _settings.RememberJoin(server?.Id, server?.Name, address);
             try { _settings.Save(); } catch { }
 
             SetBusy(true);
