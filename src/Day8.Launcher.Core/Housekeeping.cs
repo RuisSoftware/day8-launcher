@@ -34,7 +34,7 @@ namespace Day8.Launcher
                 u.Day8Core = Size(mods);
                 u.Day8CoreVersions = Directory.GetDirectories(mods, "Day8Core-*").Length;
             }
-            u.Downloads = Size(ContentSync.CacheDir());
+            u.Downloads = Size(ContentSync.CacheDir()) + Size(ImageCache.Dir());
             u.Total = u.Nui + u.Day8Core + u.Downloads;
             return u;
         }
@@ -82,6 +82,7 @@ namespace Day8.Launcher
             long freed = 0;
             freed += Remove(ContentSync.CacheDir(), "the download cache");
             freed += Remove(Path.Combine(Day8Profile.DataDir(), "servers"), "the server file lists");
+            freed += Remove(ImageCache.Dir(), "server images");
             return freed;
         }
 

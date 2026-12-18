@@ -65,7 +65,8 @@ namespace Day8.Launcher.App
         private readonly HashSet<string> _tagFilter = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _sort = "players";
         private bool _sortDesc = true;
-        private readonly Grid _colHead = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,90,80,70"), Margin = new Thickness(12, 0, 12, 4) };
+        private const string RowColumns = "34,44,*,90,80,70";
+        private readonly Grid _colHead = new Grid { ColumnDefinitions = new ColumnDefinitions(RowColumns), Margin = new Thickness(12, 0, 12, 4) };
         private bool _filling;
         private readonly List<Button> _playButtons = new List<Button>();
         private string _pendingAfterWarning;
@@ -192,7 +193,7 @@ namespace Day8.Launcher.App
                 b.Click += (_, __) => { if (_sort == key) _sortDesc = !_sortDesc; else { _sort = key; _sortDesc = key != "name"; } FillList(); };
                 Grid.SetColumn(b, col); _colHead.Children.Add(b);
             }
-            SortHead(1, "NAME", "name"); SortHead(2, "LANGUAGE", "lang"); SortHead(3, "PLAYERS", "players"); SortHead(4, "PING", "ping");
+            SortHead(2, "NAME", "name"); SortHead(3, "LANGUAGE", "lang"); SortHead(4, "PLAYERS", "players"); SortHead(5, "PING", "ping");
             var colHead = _colHead;
             StyleTabs();
 
@@ -247,26 +248,74 @@ namespace Day8.Launcher.App
         private Control ServerRow(Day8Server s)
         {
             if (s == null) return new TextBlock();
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("34,*,90,80,70"), Margin = new Thickness(2, 4) };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions(RowColumns), Margin = new Thickness(2, 4) };
             var fav = _settings.IsFavorite(s.Id);
             var star = new Button { Content = fav ? "★" : "☆", Foreground = fav ? Accent : Muted, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(4, 0), FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
             ToolTip.SetTip(star, fav ? "Remove from favourites" : "Add to favourites");
             star.Click += (_, e) => { _settings.ToggleFavorite(s.Id); try { _settings.Save(); } catch { } FillList(); e.Handled = true; };
             g.Children.Add(star);
-            var name = new StackPanel();
+            var logo = Logo(s, 34);
+            Grid.SetColumn(logo, 1); g.Children.Add(logo);
+            var name = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
             name.Children.Add(new TextBlock { Text = s.Name, FontWeight = FontWeight.SemiBold, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis });
             var sub = string.Join("  ·  ", new[] { string.Join(", ", s.Tags ?? new List<string>()), s.World }.Where(x => !string.IsNullOrEmpty(x)));
             name.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis });
-            Grid.SetColumn(name, 1); g.Children.Add(name);
+            Grid.SetColumn(name, 2); g.Children.Add(name);
             var lang = new TextBlock { Text = s.Locale ?? "–", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-            Grid.SetColumn(lang, 2); g.Children.Add(lang);
+            Grid.SetColumn(lang, 3); g.Children.Add(lang);
             var full = s.MaxPlayers > 0 && s.Players >= s.MaxPlayers;
             var players = new TextBlock { Text = $"{s.Players}/{s.MaxPlayers}", Foreground = full ? Warn : Fg, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(players, 3); g.Children.Add(players);
+            Grid.SetColumn(players, 4); g.Children.Add(players);
             var ping = new TextBlock { Text = s.PingMs.HasValue ? $"{s.PingMs} ms" : "–", VerticalAlignment = VerticalAlignment.Center,
                                        Foreground = !s.PingMs.HasValue ? Muted : s.PingMs < 80 ? Good : s.PingMs < 160 ? Fg : Warn };
-            Grid.SetColumn(ping, 4); g.Children.Add(ping);
+            Grid.SetColumn(ping, 5); g.Children.Add(ping);
             return g;
+        }
+
+        // ---------------------------------------------------------------- branding
+
+        private static readonly Dictionary<string, Avalonia.Media.Imaging.Bitmap> Bitmaps = new Dictionary<string, Avalonia.Media.Imaging.Bitmap>();
+
+        /// <summary>An image from the Day8 site, filled in when it has loaded (cached in memory and on disk).</summary>
+        private static Image RemoteImage(string url, double width, double height, Stretch stretch)
+        {
+            var img = new Image { Width = width, Height = height, Stretch = stretch };
+            if (string.IsNullOrEmpty(url)) return img;
+            if (Bitmaps.TryGetValue(url, out var hit)) { img.Source = hit; return img; }
+            ImageCache.GetAsync(url).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+            {
+                if (t.Result == null) return;
+                try
+                {
+                    if (!Bitmaps.TryGetValue(url, out var bmp)) { using var ms = new MemoryStream(t.Result); bmp = new Avalonia.Media.Imaging.Bitmap(ms); Bitmaps[url] = bmp; }
+                    img.Source = bmp;
+                }
+                catch (Exception e) { LauncherLog.Write($"image {url}: {e.Message}"); }
+            }));
+            return img;
+        }
+
+        /// <summary>The server's logo, or its first letter on its accent colour.</summary>
+        private Control Logo(Day8Server s, double size)
+        {
+            var color = AccentOf(s) ?? Brush.Parse("#2a1d16");
+            var letter = new TextBlock { Text = string.IsNullOrEmpty(s.Name) ? "?" : s.Name.Substring(0, 1).ToUpperInvariant(), FontFamily = Heading, FontWeight = FontWeight.Bold, FontSize = size * 0.5, Foreground = Fg, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var host = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+            host.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(2), Child = letter });
+            if (!string.IsNullOrEmpty(s.Branding?.Logo)) host.Children.Add(new Border { CornerRadius = new CornerRadius(2), ClipToBounds = true, Child = RemoteImage(s.Branding.Logo, size, size, Stretch.UniformToFill) });
+            return host;
+        }
+
+        private static IBrush AccentOf(Day8Server s)
+        {
+            var c = s?.Branding?.AccentColor;
+            return c != null && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? Brush.Parse(c) : null;
+        }
+
+        private static Control Banner(Day8Server s, double height)
+        {
+            if (string.IsNullOrEmpty(s?.Branding?.Banner)) return null;
+            return new Border { Height = height, ClipToBounds = true, CornerRadius = new CornerRadius(2), Child = RemoteImage(s.Branding.Banner, double.NaN, height, Stretch.UniformToFill) };
         }
 
         private void ShowDetails()
@@ -287,6 +336,7 @@ namespace Day8.Launcher.App
             var title = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             title.Children.Add(new TextBlock { Text = s.Name, FontSize = 22, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
             Grid.SetColumn(favBtn, 1); favBtn.VerticalAlignment = VerticalAlignment.Top; title.Children.Add(favBtn);
+            if (Banner(s, 140) is Control banner) _details.Children.Add(banner);
             _details.Children.Add(title);
             if (!string.IsNullOrEmpty(s.Description))
                 _details.Children.Add(new TextBlock { Text = s.Description, TextWrapping = TextWrapping.Wrap, Foreground = Muted });
@@ -308,6 +358,20 @@ namespace Day8.Launcher.App
 
             if (vc != null && vc.Known && !vc.Match) _details.Children.Add(VersionBox(vc));
             if (s.Tags?.Count > 0) _details.Children.Add(Chips(s.Tags, Line));
+            if (s.Branding?.Links?.Count > 0)
+            {
+                var links = new WrapPanel();
+                foreach (var kv in s.Branding.Links.Take(6))
+                {
+                    if (!kv.Value.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+                    var b = new Button { Content = char.ToUpperInvariant(kv.Key[0]) + kv.Key.Substring(1) + "  ↗", FontSize = 12, Padding = new Thickness(10, 4), Margin = new Thickness(0, 0, 6, 6) };
+                    var url = kv.Value;
+                    ToolTip.SetTip(b, url);
+                    b.Click += (_, __) => OpenUrl(url);
+                    links.Children.Add(b);
+                }
+                _details.Children.Add(links);
+            }
             var filesIndex = _details.Children.Count;
             _details.Children.Add(new TextBlock { Text = "RESOURCES", FontSize = 11, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
             _details.Children.Add(s.Resources?.Count > 0 ? Chips(s.Resources, Brush.Parse("#2a1d16")) : new TextBlock { Text = "none listed", Foreground = Muted });
@@ -348,7 +412,7 @@ namespace Day8.Launcher.App
             var play = new Button
             {
                 Content = "PLAY", Tag = "play", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
-                FontSize = 20, FontWeight = FontWeight.Bold, FontFamily = Heading, Padding = new Thickness(0, 14), CornerRadius = new CornerRadius(2), Background = Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
+                FontSize = 20, FontWeight = FontWeight.Bold, FontFamily = Heading, Padding = new Thickness(0, 14), CornerRadius = new CornerRadius(2), Background = AccentOf(s) ?? Accent, Foreground = Brushes.White, Margin = new Thickness(0, 8, 0, 0),
                 IsEnabled = !_busy,
             };
             play.Click += async (_, __) => await Launch(s.Address, false, s);
@@ -449,9 +513,13 @@ namespace Day8.Launcher.App
                 var join = new Button { Content = "JOIN", FontSize = 18, FontWeight = FontWeight.Bold, FontFamily = Heading, Background = Accent, Foreground = Brushes.White, Padding = new Thickness(36, 12), CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !_busy && (lastServer != null || last.Address != null), Tag = "play" };
                 join.Click += async (_, __) => { if (lastServer != null) { _selected = lastServer; await Launch(lastServer.Address, false, lastServer); } else await Launch(last.Address, false); };
                 _playButtons.Add(join);
+                if (lastServer != null) join.Background = AccentOf(lastServer) ?? Accent;
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
                 row.Children.Add(info); Grid.SetColumn(join, 1); row.Children.Add(join);
-                page.Children.Add(Card(row, accentEdge: true));
+                var hero = new StackPanel { Spacing = 14 };
+                if (Banner(lastServer, 180) is Control heroBanner) hero.Children.Add(heroBanner);
+                hero.Children.Add(row);
+                page.Children.Add(Card(hero, accentEdge: true));
             }
 
             // Popular servers
@@ -463,7 +531,11 @@ namespace Day8.Launcher.App
                 foreach (var srv in popular)
                 {
                     var c = new StackPanel { Spacing = 4 };
-                    c.Children.Add(new TextBlock { Text = srv.Name, FontSize = 17, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis });
+                    if (Banner(srv, 96) is Control cardBanner) { cardBanner.Margin = new Thickness(0, 0, 0, 6); c.Children.Add(cardBanner); }
+                    var nameRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    nameRow.Children.Add(Logo(srv, 26));
+                    nameRow.Children.Add(new TextBlock { Text = srv.Name, FontSize = 17, FontWeight = FontWeight.SemiBold, FontFamily = Heading, Foreground = Fg, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                    c.Children.Add(nameRow);
                     c.Children.Add(new TextBlock { Text = $"{srv.Players}/{srv.MaxPlayers} players  ·  {srv.Locale}", Foreground = Muted, FontSize = 12 });
                     c.Children.Add(new TextBlock { Text = srv.Description ?? "", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxHeight = 48, TextTrimming = TextTrimming.WordEllipsis });
                     var b = new Button { Content = "View", Margin = new Thickness(0, 6, 0, 0) };

@@ -49,10 +49,21 @@ namespace Day8.Launcher
         [JsonPropertyName("contentHash")] public string ContentHash { get; set; }
         [JsonPropertyName("contentSize")] public long ContentSize { get; set; }
         [JsonPropertyName("resources")] public List<string> Resources { get; set; } = new List<string>();
+        /// <summary>How the host wants the server shown (logo, banner, background, accent colour, links); images are copies on the Day8 site.</summary>
+        [JsonPropertyName("branding")] public ServerBranding Branding { get; set; } = new ServerBranding();
 
         /// <summary>Filled by <see cref="ServerList.PingAll"/>: round trip of a Steam A2S query, null when it did not answer.</summary>
         [JsonIgnore] public int? PingMs { get; set; }
         [JsonIgnore] public string Address => $"{Ip}:{Port}";
+    }
+
+    public sealed class ServerBranding
+    {
+        [JsonPropertyName("logo")] public string Logo { get; set; }
+        [JsonPropertyName("banner")] public string Banner { get; set; }
+        [JsonPropertyName("background")] public string Background { get; set; }
+        [JsonPropertyName("accentColor")] public string AccentColor { get; set; }
+        [JsonPropertyName("links")] public Dictionary<string, string> Links { get; set; } = new Dictionary<string, string>();
     }
 
     /// <summary>Reads the Day8 server list and measures ping/players with Steam A2S queries.</summary>
