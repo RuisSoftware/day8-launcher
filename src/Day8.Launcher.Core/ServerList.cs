@@ -24,6 +24,10 @@ namespace Day8.Launcher
         [JsonPropertyName("locale")] public string Locale { get; set; }
         [JsonPropertyName("players")] public int Players { get; set; }
         [JsonPropertyName("maxPlayers")] public int MaxPlayers { get; set; }
+        /// <summary>The player limit a queue resource set (SetListedMaxPlayers); 0 = the game's own maximum.</summary>
+        [JsonPropertyName("slots")] public int Slots { get; set; }
+        /// <summary>Players held at the login by the server's resources (a queue).</summary>
+        [JsonPropertyName("waiting")] public int Waiting { get; set; }
         [JsonPropertyName("world")] public string World { get; set; }
         [JsonPropertyName("gameVersion")] public string GameVersion { get; set; }
         [JsonPropertyName("day8Version")] public string Day8Version { get; set; }
@@ -87,7 +91,7 @@ namespace Day8.Launcher
             {
                 var r = await A2s.InfoAsync(s.Ip, s.Port, timeoutMs).ConfigureAwait(false);
                 if (r == null) { s.PingMs = null; return; }
-                s.PingMs = r.Value.pingMs; s.Players = r.Value.players; s.MaxPlayers = r.Value.max;
+                s.PingMs = r.Value.pingMs; s.Players = r.Value.players; s.MaxPlayers = s.Slots > 0 ? s.Slots : r.Value.max;
             })).ConfigureAwait(false);
         }
     }

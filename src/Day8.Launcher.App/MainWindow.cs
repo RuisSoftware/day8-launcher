@@ -268,7 +268,8 @@ namespace Day8.Launcher.App
             var lang = new TextBlock { Text = s.Locale ?? "–", Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
             Grid.SetColumn(lang, 3); g.Children.Add(lang);
             var full = s.MaxPlayers > 0 && s.Players >= s.MaxPlayers;
-            var players = new TextBlock { Text = $"{s.Players}/{s.MaxPlayers}", Foreground = full ? Warn : Fg, VerticalAlignment = VerticalAlignment.Center };
+            var players = new TextBlock { Text = s.Waiting > 0 ? $"{s.Players}/{s.MaxPlayers} +{s.Waiting}" : $"{s.Players}/{s.MaxPlayers}", Foreground = full ? Warn : Fg, VerticalAlignment = VerticalAlignment.Center };
+            if (s.Waiting > 0) ToolTip.SetTip(players, $"{s.Waiting} waiting in the queue");
             Grid.SetColumn(players, 4); g.Children.Add(players);
             var ping = new TextBlock { Text = s.PingMs.HasValue ? $"{s.PingMs} ms" : "–", VerticalAlignment = VerticalAlignment.Center,
                                        Foreground = !s.PingMs.HasValue ? Muted : s.PingMs < 80 ? Good : s.PingMs < 160 ? Fg : Warn };
@@ -351,7 +352,7 @@ namespace Day8.Launcher.App
                 var a = new TextBlock { Text = k, Foreground = Muted, Margin = new Thickness(0, 2) }; Grid.SetRow(a, row); facts.Children.Add(a);
                 var b = new TextBlock { Text = v, Foreground = Fg, Margin = new Thickness(0, 2), TextWrapping = TextWrapping.Wrap }; Grid.SetRow(b, row); Grid.SetColumn(b, 1); facts.Children.Add(b);
             }
-            Fact(0, "Players", $"{s.Players} / {s.MaxPlayers}");
+            Fact(0, "Players", $"{s.Players} / {s.MaxPlayers}" + (s.Waiting > 0 ? $"  ·  {s.Waiting} waiting in the queue" : ""));
             Fact(1, "Ping", s.PingMs.HasValue ? $"{s.PingMs} ms" : "no answer");
             Fact(2, "Address", s.Address);
             Fact(3, "World", s.World);
