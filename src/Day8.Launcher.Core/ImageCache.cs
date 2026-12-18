@@ -27,9 +27,24 @@ namespace Day8.Launcher
             return Pending.GetOrAdd(url, Load);
         }
 
+        /// <summary>The image as a file on disk (downloaded first when needed), for the game's loading screen; null when not available.</summary>
+        public static async Task<string> FileAsync(string url)
+        {
+            if (await GetAsync(url) == null) return null;
+            var file = FileFor(url);
+            return File.Exists(file) ? file : null;
+        }
+
+        private static string FileFor(string url)
+        {
+            var ext = Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp") ext = "";
+            return Path.Combine(Dir(), Hash(url) + ext);
+        }
+
         private static async Task<byte[]> Load(string url)
         {
-            var file = Path.Combine(Dir(), Hash(url));
+            var file = FileFor(url);
             try { if (File.Exists(file)) return await File.ReadAllBytesAsync(file); } catch { }
             try
             {

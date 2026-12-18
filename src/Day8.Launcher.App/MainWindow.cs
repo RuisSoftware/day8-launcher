@@ -1081,6 +1081,14 @@ namespace Day8.Launcher.App
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
                 }
+                // The server's branding on Day8's loading screen (what its own loading screen leaves open).
+                if (server?.Branding != null && (server.Branding.Background != null || server.Branding.Logo != null || server.Branding.AccentColor != null))
+                {
+                    var bg = await ImageCache.FileAsync(server.Branding.Background);
+                    var logo = await ImageCache.FileAsync(server.Branding.Logo);
+                    var accent = server.Branding.AccentColor != null && System.Text.RegularExpressions.Regex.IsMatch(server.Branding.AccentColor, "^#[0-9a-fA-F]{6}$") ? server.Branding.AccentColor : "";
+                    extraArgs.Add($"-day8brand={(bg != null ? GameStarter.GamePath(bg) : "")}|{(logo != null ? GameStarter.GamePath(logo) : "")}|{accent}");
+                }
                 var r = await Task.Run(() => GameStarter.StartDetached(start, ip, port, null, server?.Name, false, loadscreen, extraArgs));
                 await GameStarter.WaitForGame(r, 90, s => Dispatcher.UIThread.Post(() => SetStatus($"Waiting for 7 Days to Die… {s + 1} s", busyIndicator: true)));
                 if (r.GameRunning)
