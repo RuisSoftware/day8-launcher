@@ -183,13 +183,21 @@ namespace Day8.Launcher
             // Content resources (a game/ folder, docs/CONTENT_RESOURCES.md in day8-core): Day8Core registers them with
             // the game in this order, from -day8content=<packs/resources>.
             var content = manifest.Packs.Where(p => p.Kind == "resource" && (p.Content || p.Files.Any(f => f.Path.StartsWith("game/", StringComparison.Ordinal)))).Select(p => p.Name).ToList();
+            var resDir = Path.Combine(packsDir, "resources");
+            var orderFile = Path.Combine(resDir, "content-order.txt");
             if (content.Count > 0)
             {
-                var resDir = Path.Combine(packsDir, "resources");
                 Directory.CreateDirectory(resDir);
-                File.WriteAllLines(Path.Combine(resDir, "content-order.txt"), content);
-                result.ContentDir = resDir;
+                File.WriteAllLines(orderFile, content);
                 result.ContentResources = content;
+            }
+            else if (File.Exists(orderFile)) File.Delete(orderFile);   // the server no longer has content resources
+            // The same folder is the NUI root (ui_page, loading screen and pause menu pages): passed whenever the server
+            // has resources, also without content resources.
+            if (manifest.Packs.Any(p => p.Kind == "resource"))
+            {
+                Directory.CreateDirectory(resDir);
+                result.ContentDir = resDir;
             }
             // UI pages: the first resource that declares a loading screen (or switches the default off) wins, like FiveM.
             foreach (var p in manifest.Packs.Where(p => p.Kind == "resource"))
