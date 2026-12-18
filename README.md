@@ -35,7 +35,7 @@ It runs on Windows and on Linux (through Proton).
 ## Build
 - `scripts/build.sh` builds self-contained single files for Windows and Linux into `dist/`. Players need no .NET to run them.
 - The `.github/workflows/build.yml` workflow builds every push.
-- A `vX.Y.Z` tag publishes a release. The Windows files are signed through SignPath; see [CODE_SIGNING.md](CODE_SIGNING.md).
+- A `vX.Y.Z` tag publishes a release.
 
 ## Try it from source
 ```
