@@ -56,7 +56,7 @@ namespace Day8.Launcher
             try { json = await Http.GetStringAsync(ReleaseUrl + "versions.json").ConfigureAwait(false); }
             catch (Exception e)
             {
-                var cached = Directory.GetDirectories(ModCacheDir(), "Day8Core-" + (wantedVersion ?? "*")).OrderByDescending(d => d).FirstOrDefault();
+                var cached = Directory.GetDirectories(ModCacheDir(), "Day8Core-" + (wantedVersion ?? "*")).OrderByDescending(d => Housekeeping.VersionKey(Path.GetFileName(d).Substring(9))).FirstOrDefault();
                 if (cached != null) { status?.Invoke("Offline: using the Day8Core already downloaded"); return (Path.Combine(cached, "Day8Core"), Path.GetFileName(cached).Substring(9)); }
                 throw new Exception("could not reach the Day8 release channel: " + e.Message);
             }

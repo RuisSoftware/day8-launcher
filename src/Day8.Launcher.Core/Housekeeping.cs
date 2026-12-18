@@ -107,7 +107,7 @@ namespace Day8.Launcher
             return total;
         }
 
-        private static (int, int, int, int) VersionKey(string v)
+        internal static (int, int, int, int) VersionKey(string v)
         {
             var p = (v ?? "").Split('.').Select(x => int.TryParse(x, out var n) ? n : 0).Concat(new[] { 0, 0, 0, 0 }).Take(4).ToArray();
             return (p[0], p[1], p[2], p[3]);
