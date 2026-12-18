@@ -21,7 +21,7 @@ namespace Day8.Launcher.App
             try
             {
                 var shot = Array.IndexOf(args, "--screenshot");
-                if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings") ? "settings" : args.Contains("--servers") ? "servers" : "home");
+                if (shot >= 0 && shot + 1 < args.Length) return Screenshot(args[shot + 1], args.Contains("--settings") ? "settings" : args.Contains("--servers") ? "servers" : args.Contains("--error") ? "error" : "home");
                 BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
                 LauncherLog.Write("closed normally");
                 return 0;
@@ -55,6 +55,7 @@ namespace Day8.Launcher.App
             while (!w.Loaded && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); Task.Delay(50).Wait(); }
             if (view == "settings") w.ShowSettings();
             else if (view == "servers") w.ShowBrowser();
+            else if (view == "error") { w.ShowBrowser(); w.ShowSampleError(); }
             for (int i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
             var frame = w.CaptureRenderedFrame();
             frame?.Save(path);

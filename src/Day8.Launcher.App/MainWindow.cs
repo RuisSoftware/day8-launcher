@@ -68,6 +68,7 @@ namespace Day8.Launcher.App
         private const string RowColumns = "34,44,*,90,80,70";
         private readonly Grid _colHead = new Grid { ColumnDefinitions = new ColumnDefinitions(RowColumns), Margin = new Thickness(12, 0, 12, 4) };
         private bool _filling;
+        private readonly Border _errorLayer = new Border { IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(200, 8, 6, 5)) };
         private readonly List<Button> _playButtons = new List<Button>();
         private string _pendingAfterWarning;
 
@@ -95,7 +96,10 @@ namespace Day8.Launcher.App
             var top = BuildTopBar(); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
             var bottom = BuildBottomBar(); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
             root.Children.Add(_main);
-            Content = root;
+            var layers = new Grid();
+            layers.Children.Add(root);
+            layers.Children.Add(_errorLayer);
+            Content = layers;
 
             _search.TextChanged += (_, __) => FillList();
             _hideEmpty.IsCheckedChanged += (_, __) => FillList();
@@ -449,6 +453,91 @@ namespace Day8.Launcher.App
                 Background = Brush.Parse("#3a2a14"), BorderBrush = Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(12),
                 Child = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Different game version", FontWeight = FontWeight.SemiBold, Foreground = Warn }, text, bar, btn } },
             };
+        }
+
+        // ---------------------------------------------------------------- errors
+
+        /// <summary>Where a join failed: on the player's side (you), in Day8's own downloads (day8), or at the server.</summary>
+        private sealed class LaunchFailure : Exception
+        {
+            public readonly string Step, Title;
+            public readonly string[] Todo;
+            public readonly string Details;
+            public LaunchFailure(string step, string title, string details, params string[] todo) : base(title) { Step = step; Title = title; Details = details; Todo = todo; }
+        }
+
+        /// <summary>For --screenshot --error: how the error screen looks.</summary>
+        public void ShowSampleError() => ShowError(new LaunchFailure("server", "The server's files could not be downloaded",
+            "orp-items/content/items/weapons.lua: download damaged (hash mismatch) after 3 attempts",
+            "The server may be restarting or busy: wait a minute and press Retry.", "Check your internet connection.",
+            "If it keeps failing, tell the server's owner: the details below say which file."), () => Task.CompletedTask);
+
+        /// <summary>FiveM-style error screen: the three steps with the one that failed, what to do, the details and Retry.</summary>
+        private void ShowError(LaunchFailure f, Func<Task> retry)
+        {
+            LauncherLog.Write($"join failed at {f.Step}: {f.Title} | {f.Details}");
+            SetStatus(f.Title, warn: true);
+            var order = new[] { ("you", "You", "Your PC: Steam and the game"), ("day8", "Day8", "Day8's own downloads"), ("server", "Server", "The server and its files") };
+            var failedAt = Array.FindIndex(order, o => o.Item1 == f.Step);
+            var steps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+            for (int i = 0; i < order.Length; i++)
+            {
+                var (_, label, tip) = order[i];
+                var state = i < failedAt ? "ok" : i == failedAt ? "fail" : "wait";
+                var mark = state == "ok" ? "✓" : state == "fail" ? "✕" : "·";
+                var color = state == "ok" ? Good : state == "fail" ? Warn : Muted;
+                var chip = new Border
+                {
+                    BorderBrush = color, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(14, 8),
+                    Background = state == "fail" ? Brush.Parse("#3a2214") : Brushes.Transparent,
+                    Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children =
+                    {
+                        new TextBlock { Text = mark, Foreground = color, FontWeight = FontWeight.Bold, FontSize = 16 },
+                        new TextBlock { Text = label, Foreground = state == "wait" ? Muted : Fg, FontFamily = Heading, FontSize = 16, FontWeight = FontWeight.SemiBold },
+                    } },
+                };
+                ToolTip.SetTip(chip, tip);
+                steps.Children.Add(chip);
+                if (i < order.Length - 1) steps.Children.Add(new TextBlock { Text = "—", Foreground = Line, VerticalAlignment = VerticalAlignment.Center });
+            }
+
+            var body = new StackPanel { Spacing = 14 };
+            body.Children.Add(steps);
+            body.Children.Add(new TextBlock { Text = f.Title, FontSize = 24, FontWeight = FontWeight.Bold, FontFamily = Heading, Foreground = Fg, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center });
+            if (f.Todo?.Length > 0)
+            {
+                body.Children.Add(new TextBlock { Text = "WHAT CAN YOU DO?", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Accent, Margin = new Thickness(0, 6, 0, 0) });
+                foreach (var t in f.Todo)
+                    body.Children.Add(new TextBlock { Text = "•  " + t, Foreground = Fg, TextWrapping = TextWrapping.Wrap });
+            }
+            if (!string.IsNullOrWhiteSpace(f.Details))
+            {
+                body.Children.Add(new TextBlock { Text = "DETAILS", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Muted, Margin = new Thickness(0, 6, 0, 0) });
+                body.Children.Add(new TextBox { Text = f.Details, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("monospace"), FontSize = 12, MaxHeight = 140 });
+            }
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+            var logs = new Button { Content = "Open log folder" };
+            logs.Click += (_, __) => OpenFolder(GameStarter.LogDir());
+            var copy = new Button { Content = "Copy details" };
+            copy.Click += async (_, __) => { try { if (Clipboard != null) await Clipboard.SetTextAsync($"{f.Title}\n{f.Details}"); } catch { } };
+            var close = new Button { Content = "Close" };
+            close.Click += (_, __) => _errorLayer.IsVisible = false;
+            buttons.Children.Add(logs); buttons.Children.Add(copy); buttons.Children.Add(close);
+            if (retry != null)
+            {
+                var again = new Button { Content = "Retry", Background = Accent, Foreground = Brushes.White, FontWeight = FontWeight.SemiBold, Padding = new Thickness(22, 6) };
+                again.Click += async (_, __) => { _errorLayer.IsVisible = false; await retry(); };
+                buttons.Children.Add(again);
+            }
+            body.Children.Add(buttons);
+            _errorLayer.Child = new Border
+            {
+                Width = 640, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Background = Panel, BorderBrush = Line, BorderThickness = new Thickness(1, 3, 1, 1), CornerRadius = new CornerRadius(2),
+                Padding = new Thickness(28, 24), Child = body,
+            };
+            ((Border)_errorLayer.Child).BorderBrush = Warn;
+            _errorLayer.IsVisible = true;
         }
 
         private static Control Chips(IEnumerable<string> items, IBrush bg)
@@ -892,11 +981,25 @@ namespace Day8.Launcher.App
                 ip = parts[0];
             }
             _game = await Task.Run(() => _settings.Detect());
-            if (!_game.Ready) { SetStatus(string.Join(" ", _game.Problems), warn: true); return; }
+            Func<Task> retry = () => Launch(address, false, server);
+            if (!_game.Ready)
+            {
+                ShowError(new LaunchFailure("you", "7 Days to Die cannot start yet", string.Join("\n", _game.Problems),
+                    _game.Problems.Concat(new[] { "Fix that, then press Retry. Settings shows what the launcher found." }).ToArray()), retry);
+                return;
+            }
             if (server != null && !force)
             {
                 var vc = GameVersion.Check(_game, server.GameVersion);
-                if (vc.Known && !vc.Match) { SetStatus("Your game version differs from the server's: switch it in the server panel first.", warn: true); return; }
+                if (vc.Known && !vc.Match)
+                {
+                    ShowError(new LaunchFailure("you", "Your game version differs from the server's", vc.Message,
+                        $"Press \"Switch my game to {vc.Needed?.Description ?? vc.ServerVersion}\" in the server's panel: the launcher switches Steam for you.",
+                        $"Or in Steam: right-click 7 Days to Die → Properties → Betas → choose '{vc.Needed?.Name ?? "the server's version"}'.",
+                        "Then press Retry."), retry);
+                    ShowDetails();
+                    return;
+                }
             }
             if (!force && GameStarter.AlreadyRunning())
             {
@@ -931,7 +1034,13 @@ namespace Day8.Launcher.App
                 var extraArgs = server?.UiArgs() ?? new List<string>();
                 if (_settings.Day8ModsOnly && Day8Profile.Supported)
                 {
-                    var (coreDir, ver) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version, server?.Channel);
+                    string coreDir;
+                    try { (coreDir, _) = await Day8Profile.EnsureDay8Core(t => Dispatcher.UIThread.Post(() => SetStatus(t, busyIndicator: true)), server?.Day8Version, server?.Channel); }
+                    catch (Exception e)
+                    {
+                        throw new LaunchFailure("day8", "Day8 could not be downloaded", e.Message,
+                            "Check your internet connection and press Retry.", "If it keeps failing, the Day8 site may be down for a moment: try again in a few minutes.");
+                    }
                     var modDirs = new List<string>();
                     loadscreen = null;
                     if (server != null && !string.IsNullOrEmpty(server.ContentUrl))
@@ -940,7 +1049,8 @@ namespace Day8.Launcher.App
                         _filesText.Text = "Checking the server's files…";
                         SetStatus("Checking the server's files…", busyIndicator: true);
                         var lastUi = DateTime.MinValue;
-                        var sync = await ContentSync.SyncAsync(server, p =>
+                        SyncResult sync;
+                        try { sync = await ContentSync.SyncAsync(server, p =>
                         {
                             if ((DateTime.UtcNow - lastUi).TotalMilliseconds < 200 && p.DoneFiles < p.TotalFiles) return;
                             lastUi = DateTime.UtcNow;
@@ -948,7 +1058,14 @@ namespace Day8.Launcher.App
                                 : $"Downloading server files: {ContentSync.FormatSize(p.DoneBytes)} of {ContentSync.FormatSize(p.TotalBytes)} ({p.DoneFiles}/{p.TotalFiles} files)";
                             var frac = p.Fraction;
                             Dispatcher.UIThread.Post(() => { _filesBar.Value = frac; _filesText.Text = text; SetStatus(text, busyIndicator: true); });
-                        });
+                        }); }
+                        catch (Exception e)
+                        {
+                            throw new LaunchFailure("server", "The server's files could not be downloaded", e.Message,
+                                "The server may be restarting or busy: wait a minute and press Retry.",
+                                "Check your internet connection.",
+                                "If it keeps failing, tell the server's owner: the details below say which file.");
+                        }
                         modDirs = sync.ModDirs;
                         loadscreen = sync.Loadscreen ?? GameStarter.FindLoadscreen(sync.ResourceDirs);
                         extraArgs.AddRange(sync.GameArgs());
@@ -957,7 +1074,9 @@ namespace Day8.Launcher.App
                                           (sync.DownloadedBytes > 0 ? $" ({ContentSync.FormatSize(sync.DownloadedBytes)} downloaded now)." : ".");
                         // Day8 NUI is part of Day8: every server gets it, no question asked.
                         var nui = await EnsureNui();
-                        if (nui == null) return;
+                        if (nui == null)
+                            throw new LaunchFailure("day8", "Day8 NUI could not be downloaded", "The HTML engine that draws this server's screens is missing and could not be downloaded.",
+                                "Check your internet connection and press Retry.", "It is downloaded once (about 230 MB); later updates are only needed when a new engine comes out.");
                         extraArgs.Add(NuiPackage.GameArg(nui));
                     }
                     start = await Task.Run(() => Day8Profile.Prepare(_game, coreDir, modDirs, out _));
@@ -967,9 +1086,13 @@ namespace Day8.Launcher.App
                 if (r.GameRunning)
                     SetStatus(ip == null ? "7 Days to Die is running. You can close the launcher." : "7 Days to Die is running and connects by itself. You can close the launcher.");
                 else
-                    SetStatus($"{r.Problem}. Details: {r.LogPath}", warn: true);
+                    ShowError(new LaunchFailure("you", "7 Days to Die did not start", $"{r.Problem}\nLog: {r.LogPath}",
+                        "Check that Steam is running and that you are logged in.",
+                        "Start 7 Days to Die once from Steam, close it, and press Retry.",
+                        "Still not? Open the log folder and send game-start.log to the server's support."), retry);
             }
-            catch (Exception e) { SetStatus("Could not start the game: " + e.Message, warn: true); }
+            catch (LaunchFailure f) { ShowError(f, retry); }
+            catch (Exception e) { ShowError(new LaunchFailure("day8", "Something went wrong while starting", e.ToString(), "Press Retry.", "If it keeps happening, open the log folder and send launcher.log to Day8 support."), retry); }
             finally { SetBusy(false); }
         }
 
